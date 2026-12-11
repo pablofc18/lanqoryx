@@ -250,8 +250,9 @@ new ResizeObserver(() => {
   lossPlot.setSize({ width: plotWidth($("loss-chart")), height: 130 });
 }).observe($("latency-chart"));
 
-// Canvas colors do not follow the color scheme by themselves: redraw when it changes.
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+// Canvas colors do not follow the color scheme by themselves: redraw when it changes,
+// from the system or from the toggle (theme.js sends this event for both).
+document.addEventListener("colorschemechange", () => {
   latencyPlot.destroy();
   lossPlot.destroy();
   makePlots();

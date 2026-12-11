@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<script>
+// Apply a stored light or dark choice before first paint. web/theme.js handles the toggle.
+try {
+  const v = localStorage.getItem("color-scheme");
+  if (v === "light" || v === "dark") document.querySelector('meta[name="color-scheme"]').content = v;
+} catch {}
+</script>
 <meta name="text-scale" content="scale">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef1f4">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#12171e">
@@ -15,6 +22,10 @@
 <header class="top">
   <a class="brand" href="/">lanqoryx</a>
   <p class="where">WiFi test</p>
+  <button type="button" class="theme-toggle" id="theme-toggle">
+    <span class="when-light"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg><span class="visually-hidden">Switch to dark theme</span></span>
+    <span class="when-dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg><span class="visually-hidden">Switch to light theme</span></span>
+  </button>
 </header>
 
 <main>
@@ -55,6 +66,7 @@
   </section>
 </main>
 
+<script src="/theme.js"></script>
 <script src="/wifi.js"></script>
 </body>
 </html>

@@ -44,6 +44,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/app.css", get(|| async { asset("text/css", APP_CSS) }))
         .route(
+            "/theme.js",
+            get(|| async { asset("text/javascript", THEME_JS) }),
+        )
+        .route(
             "/app.js",
             get(|| async { asset("text/javascript", APP_JS) }),
         )
@@ -104,6 +108,7 @@ pub fn router(state: AppState) -> Router {
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const APP_CSS: &str = include_str!("../web/app.css");
 const APP_JS: &str = include_str!("../web/app.js");
+const THEME_JS: &str = include_str!("../web/theme.js");
 const WIFI_HTML: &str = include_str!("../web/wifi.html");
 const WIFI_JS: &str = include_str!("../web/wifi.js");
 const UPLOT_CSS: &str = include_str!("../web/vendor/uPlot.min.css");
