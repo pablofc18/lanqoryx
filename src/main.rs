@@ -41,7 +41,7 @@ enum Command {
         #[arg(long)]
         bufferbloat: bool,
     },
-    /// Show your public IP, CGNAT status and ports opened on the router through `UPnP`.
+    /// Show your public IP, CGNAT status and ports opened on the router through UPnP.
     Ports,
     /// Discover the devices on your network and list them.
     Devices {
