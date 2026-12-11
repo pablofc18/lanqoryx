@@ -10,7 +10,9 @@ use crate::inventory::mac::Mac;
 use crate::upnp::PortMapping;
 use anyhow::{Context, Result};
 use serde::Serialize;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
+use sqlx::sqlite::{
+    SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
+};
 
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, ms)
@@ -113,21 +115,26 @@ impl Store {
         let opts = SqliteConnectOptions::from_str("sqlite://")?
             .filename(path)
             .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Wal);
-        Self::connect(opts).await
+            .journal_mode(SqliteJournalMode::Wal)
+            // With WAL this only syncs at checkpoints instead of on every
+            // commit: still safe if lanqoryx crashes, and a power cut loses at
+            // most the last few seconds of samples. Per-commit fsyncs can
+            // stall for seconds on a busy copy-on-write filesystem like btrfs.
+            .synchronous(SqliteSynchronous::Normal);
+        // WAL lets the dashboard read while probes write.
+        Self::connect(opts, 4).await
     }
 
     /// Private in-memory database, for tests.
     #[cfg(test)]
     pub async fn memory() -> Result<Self> {
-        Self::connect(SqliteConnectOptions::from_str("sqlite::memory:")?).await
+        // An in-memory database is private to its connection.
+        Self::connect(SqliteConnectOptions::from_str("sqlite::memory:")?, 1).await
     }
 
-    async fn connect(opts: SqliteConnectOptions) -> Result<Self> {
-        // One connection: SQLite has a single writer anyway, and an in-memory
-        // database is private to its connection.
+    async fn connect(opts: SqliteConnectOptions, connections: u32) -> Result<Self> {
         let pool = SqlitePoolOptions::new()
-            .max_connections(1)
+            .max_connections(connections)
             .connect_with(opts)
             .await
             .context("opening database")?;
@@ -572,6 +579,28 @@ mod tests {
         assert_eq!(ips.len(), 2);
         assert_eq!(ips[0].ip, "83.40.9.9");
         assert_eq!((ips[1].first_seen, ips[1].last_seen), (1, 2));
+    }
+
+    #[tokio::test]
+    async fn file_database_takes_concurrent_writers() {
+        let dir = std::env::temp_dir().join(format!("lanqoryx-test-{}", std::process::id()));
+        let db = Store::open(&dir.join("t.db")).await.unwrap();
+        let writers = (0..8).map(|i| {
+            let db = db.clone();
+            tokio::spawn(async move {
+                for j in 0..25 {
+                    db.insert_samples(&[sample(i * 100 + j, "gateway", Some(1.0))])
+                        .await
+                        .unwrap();
+                }
+            })
+        });
+        for w in writers {
+            w.await.unwrap();
+        }
+        assert_eq!(db.prune_samples(i64::MAX).await.unwrap(), 200);
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
