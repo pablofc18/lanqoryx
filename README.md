@@ -41,6 +41,12 @@ any access to your router. It works with the locked-down box your ISP gave you.
 
   Incidents open and close with hysteresis, so a single lost packet never
   counts as an outage and a single good round never ends one.
+- **Device inventory.** Who is on your network, with the maker from the IEEE
+  registry, names from DHCP and mDNS ("Living Room TV"), what each device
+  offers (Chromecast, AirPlay, printer...) and whether it is online. Phones
+  and laptops that rotate their private (randomized) MAC address are kept as
+  one device. New devices are flagged in the dashboard and can push a
+  notification to your phone through [ntfy](https://ntfy.sh).
 - **Bufferbloat test.** Measures latency at rest and while the link is
   saturated by parallel downloads and uploads, then grades the added lag from
   A+ to F. This is what makes video calls stutter while someone downloads.
@@ -49,8 +55,9 @@ any access to your router. It works with the locked-down box your ISP gave you.
 - **Web dashboard.** The live path from your machine to the web, latency and
   packet-loss history, the outage log and the bufferbloat test. Assets, charts
   and fonts are embedded in the binary: no build step, no CDN, no telemetry.
-- **Unprivileged by design.** Runs as a normal user. ICMP goes through Linux
-  ping sockets, never raw sockets or root.
+- **Least privilege.** Never needs root. Monitoring uses unprivileged ping
+  sockets; full device discovery needs only `CAP_NET_RAW`, and without it
+  lanqoryx falls back to the kernel's neighbor table.
 
 ## Quick start
 
@@ -60,6 +67,7 @@ cd lanqoryx
 cargo build --release
 
 ./target/release/lanqoryx doctor          # one-shot diagnosis
+./target/release/lanqoryx devices         # who is on the network
 ./target/release/lanqoryx run             # daemon + dashboard on http://127.0.0.1:7878
 ```
 
@@ -87,6 +95,13 @@ Verdict: all good. The LAN, your ISP, DNS and HTTPS answer normally.
 
   ```sh
   sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+  ```
+
+- For full device discovery, the `CAP_NET_RAW` capability (re-run after
+  every build, since rebuilding replaces the binary):
+
+  ```sh
+  sudo setcap cap_net_raw+ep target/release/lanqoryx
   ```
 
 - A recent stable Rust toolchain to build.
@@ -117,12 +132,17 @@ Unknown keys are rejected, so typos fail loudly.
 | `monitor.open_after` / `close_after` | `3` / `3` | Bad/good rounds in a row to open/close an incident |
 | `monitor.wan_degraded_ms` | `150` | Best WAN latency above this counts as degraded |
 | `monitor.retention_days` | `14` | Raw samples older than this are pruned |
+| `inventory.sweep_interval_secs` | `120` | Seconds between ARP sweeps of the subnet |
+| `inventory.presence_timeout_mins` | `15` | Unseen for this long: shown as away |
+| `notify.ntfy_url` | unset | ntfy topic URL for new-device notifications |
 
 ## How it works
 
 ```text
                      ┌──────────────── lanqoryx ────────────────┐
   netlink ─────────► │ interface + gateway detection            │
+                     │                                          │
+  AF_PACKET + BPF ───┤ ARP / DHCP / mDNS ──► device identity    │
                      │                                          │
   ICMP ping sockets ─┤                                          │
   DNS (hickory) ─────┤ probe round ──► classifier ──► incidents │ ──► SQLite (WAL)
@@ -136,6 +156,14 @@ Unknown keys are rejected, so typos fail loudly.
   ping runs on its own task so its reply is timestamped as soon as it arrives,
   not after unrelated DNS or TLS work. Replies are matched by source address
   and sequence number; the kernel owns the echo identifier.
+- **Device discovery.** An `AF_PACKET` socket with a hand-written classic BPF
+  filter (unit tested with a small BPF interpreter) receives only ARP, DHCP and
+  mDNS frames, before the host firewall sees them. ARP requests sweep the
+  subnet every two minutes at a gentle 250 packets per second. DHCP options
+  12, 55, 60 and 61 give host names and OS fingerprints; mDNS answers give
+  friendly names and services. Randomized MACs are merged by DHCP client
+  identifier or a distinctive host name
+  ([`src/inventory/identity.rs`](src/inventory/identity.rs)).
 - **Interface detection.** The IPv4 default route is read over netlink, so
   Docker bridges, veth pairs and VPN links are ignored.
 - **Classification** is a pure, unit-tested state machine
@@ -143,13 +171,13 @@ Unknown keys are rejected, so typos fail loudly.
   pings to itself is not reported as down while traffic still gets past it.
 - **Storage.** SQLite in WAL mode through `sqlx` with embedded migrations,
   aggregated into time buckets on read.
-- **Stack.** `tokio`, `axum`, `sqlx`, `hickory-resolver`, `reqwest` (rustls),
-  `rtnetlink`, and [uPlot](https://github.com/leeoniya/uPlot) for charts.
+- **Stack.** `tokio`, `axum`, `sqlx`, `hickory-resolver`/`hickory-proto`,
+  `reqwest` (rustls), `rtnetlink`, `etherparse`, and [uPlot](https://github.com/leeoniya/uPlot) for charts.
 
 ## Roadmap
 
 - [x] **Connection monitor:** hop-by-hop probes, outage classification, bufferbloat test, dashboard
-- [ ] **Device inventory:** who is on the network (ARP, DHCP, mDNS), vendor lookup, alerts for new devices, randomized-MAC handling
+- [x] **Device inventory:** ARP, DHCP and mDNS discovery, vendor lookup, new-device alerts, randomized-MAC handling
 - [ ] **UPnP audit:** which devices opened ports to the internet on your router, public IP changes, CGNAT detection
 - [ ] **WiFi survey:** per-room speed and latency tests from your phone's browser
 

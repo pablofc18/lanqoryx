@@ -264,6 +264,165 @@ for (const b of document.querySelectorAll(".range button")) {
   });
 }
 
+/* ---------- devices ---------- */
+
+let editing = null; // id of the device being renamed
+
+function seen(d) {
+  if (d.this_computer) return "This computer";
+  if (d.online) return "Online now";
+  return `Away, last seen ${when(d.last_seen)}`;
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+async function patchDevice(id, body) {
+  const r = await fetch(`/api/devices/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+}
+
+function deviceRow(d) {
+  const tr = el("tr");
+  tr.dataset.online = String(d.online);
+
+  const who = el("td");
+  const name = el("div", "device-name");
+  if (editing === d.id) {
+    const form = el("form", "rename");
+    const input = el("input");
+    input.value = d.label || d.display_name;
+    input.maxLength = 80;
+    input.setAttribute("aria-label", "Device name");
+    const save = el("button", "link-button", "Save");
+    save.type = "submit";
+    const cancel = el("button", "link-button", "Cancel");
+    cancel.type = "button";
+    cancel.addEventListener("click", () => { editing = null; refreshDevices(); });
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      try {
+        await patchDevice(d.id, { label: input.value });
+        editing = null;
+      } catch (e) {
+        input.setCustomValidity(`Could not save the name: ${e.message}`);
+        input.reportValidity();
+        return;
+      }
+      refreshDevices();
+    });
+    form.append(input, save, cancel);
+    name.append(form);
+    queueMicrotask(() => input.focus());
+  } else {
+    name.append(d.display_name);
+    if (!d.known && !d.this_computer && !d.router) name.append(el("span", "tag tag-new", "New"));
+  }
+  who.append(name);
+
+  const facts = [];
+  if (d.router) facts.push("Your router");
+  if (d.vendor && d.display_name.indexOf(d.vendor) !== 0) facts.push(d.vendor);
+  if (!d.vendor && d.random_mac) facts.push("Private address, maker hidden");
+  if (d.services) {
+    const kinds = serviceKinds(d.services);
+    if (kinds.length) facts.push(kinds.join(", "));
+  }
+  if (d.hostname && d.display_name !== d.hostname) facts.push(d.hostname);
+  if (facts.length) who.append(el("div", "device-sub", facts.join(". ")));
+
+  const addr = el("td", "addr");
+  addr.append(el("div", null, d.ip || "No IPv4 address yet"));
+  addr.append(el("div", "addr-mac", d.macs.join(", ")));
+  if (d.macs.length > 1) addr.lastChild.title = "This device changed its private address; lanqoryx matched them by name.";
+
+  const when_ = el("td", "seen", seen(d));
+
+  const actions = el("td");
+  if (editing !== d.id) {
+    const rename = el("button", "link-button", "Rename");
+    rename.type = "button";
+    rename.addEventListener("click", () => { editing = d.id; refreshDevices(); });
+    actions.append(rename);
+    if (!d.known && !d.this_computer && !d.router) {
+      const ok = el("button", "link-button", "Mark as known");
+      ok.type = "button";
+      ok.addEventListener("click", async () => {
+        ok.disabled = true;
+        try { await patchDevice(d.id, { known: true }); } catch { ok.disabled = false; return; }
+        refreshDevices();
+      });
+      actions.append(ok);
+    }
+  }
+
+  tr.append(who, addr, when_, actions);
+  return tr;
+}
+
+const SERVICE_KIND = {
+  _googlecast: "Chromecast",
+  _airplay: "AirPlay",
+  _raop: "AirPlay speaker",
+  "_spotify-connect": "Spotify Connect",
+  _androidtvremote2: "Android TV",
+  "_amzn-wplay": "Fire TV",
+  _sonos: "Sonos",
+  _hap: "HomeKit",
+  _matter: "Matter",
+  _ipp: "Printer",
+  _printer: "Printer",
+  _scanner: "Scanner",
+  _smb: "File sharing",
+  _ssh: "SSH",
+  "_companion-link": "Apple device",
+};
+
+function serviceKinds(services) {
+  const out = [];
+  for (const svc of services.split(",")) {
+    const kind = SERVICE_KIND[svc.split(".")[0]];
+    if (kind && !out.includes(kind)) out.push(kind);
+  }
+  return out;
+}
+
+async function refreshDevices() {
+  // Do not redraw under someone typing a name.
+  if (editing !== null && document.activeElement && document.activeElement.closest(".rename")) return;
+  let data;
+  try {
+    data = await getJSON("/api/devices");
+  } catch {
+    return;
+  }
+  const list = data.devices.slice().sort((a, b) => {
+    const rank = (d) => (d.this_computer ? 0 : d.router ? 1 : !d.known ? 2 : d.online ? 3 : 4);
+    return rank(a) - rank(b);
+  });
+  const online = list.filter((d) => d.online).length;
+  const fresh = list.filter((d) => !d.known && !d.this_computer && !d.router).length;
+  $("devices-count").textContent = list.length
+    ? `${online} online, ${list.length - online} away${fresh ? `, ${fresh} new` : ""}`
+    : "";
+  $("capture-note").hidden = data.capture !== "limited";
+  $("device-table").hidden = list.length === 0;
+  $("devices-empty").hidden = list.length > 0;
+  $("devices-empty").textContent =
+    data.capture === "disabled"
+      ? "Device discovery is turned off in the configuration."
+      : "Looking for devices. The first ones show up within a few seconds.";
+  $("device-rows").replaceChildren(...list.map(deviceRow));
+}
+
 /* ---------- incidents ---------- */
 
 async function refreshIncidents() {
@@ -380,6 +539,8 @@ refreshStatus().then(() => {
 refreshSeries();
 refreshIncidents();
 refreshBloat();
+refreshDevices();
+setInterval(refreshDevices, 10_000);
 setInterval(refreshSeries, 30_000);
 setInterval(refreshIncidents, 15_000);
 // Keep "Checked N s ago" honest between polls.

@@ -32,6 +32,24 @@
     </ol>
   </section>
 
+  <section class="devices" aria-labelledby="devices-title">
+    <div class="section-head">
+      <h2 id="devices-title">Devices on your network</h2>
+      <p class="devices-count" id="devices-count"></p>
+    </div>
+    <p class="capture-note" id="capture-note" hidden>
+      Showing only the devices this computer has talked to recently. To sweep the whole network and read device names, allow packet capture and restart lanqoryx:
+      <code>sudo setcap cap_net_raw+ep $(command -v lanqoryx)</code>
+    </p>
+    <table class="device-table" id="device-table" hidden>
+      <thead>
+        <tr><th scope="col">Device</th><th scope="col">Address</th><th scope="col">Last seen</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+      </thead>
+      <tbody id="device-rows"></tbody>
+    </table>
+    <p class="empty" id="devices-empty">Looking for devices. The first ones show up within a few seconds.</p>
+  </section>
+
   <section class="history" aria-labelledby="history-title">
     <div class="section-head">
       <h2 id="history-title">Latency</h2>

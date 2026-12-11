@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -10,6 +10,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
+use crate::inventory::{Capture, DeviceView, SharedInventory};
 use crate::monitor::SharedLive;
 use crate::monitor::bufferbloat::{self, Phase};
 use crate::store::{BufferbloatRun, Store, now_ms};
@@ -21,6 +22,7 @@ pub struct AppState {
     pub interval_secs: u64,
     pub bufferbloat_target: std::net::IpAddr,
     pub bufferbloat: Arc<Mutex<BufferbloatState>>,
+    pub inventory: SharedInventory,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -48,6 +50,8 @@ pub fn router(state: AppState) -> Router {
             "/api/bufferbloat",
             get(bufferbloat_get).post(bufferbloat_start),
         )
+        .route("/api/devices", get(devices))
+        .route("/api/devices/{id}", axum::routing::patch(device_update))
         .with_state(state)
 }
 
@@ -72,6 +76,55 @@ async fn font(body: &'static [u8]) -> Response {
         body,
     )
         .into_response()
+}
+
+#[derive(Serialize)]
+struct DevicesResponse {
+    capture: Capture,
+    devices: Vec<DeviceView>,
+}
+
+async fn devices(State(s): State<AppState>) -> Json<DevicesResponse> {
+    let st = s.inventory.read().await;
+    Json(DevicesResponse {
+        capture: st.capture,
+        devices: st.views(now_ms()),
+    })
+}
+
+#[derive(Deserialize)]
+struct DeviceUpdate {
+    /// New name; an empty string clears it.
+    label: Option<String>,
+    known: Option<bool>,
+}
+
+async fn device_update(
+    State(s): State<AppState>,
+    Path(id): Path<i64>,
+    Json(u): Json<DeviceUpdate>,
+) -> Result<StatusCode, ApiError> {
+    if u.label.as_ref().is_some_and(|l| l.chars().count() > 80) {
+        return Ok(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    if !s
+        .store
+        .update_device_user_fields(id, u.label.as_deref(), u.known)
+        .await?
+    {
+        return Ok(StatusCode::NOT_FOUND);
+    }
+    let mut st = s.inventory.write().await;
+    if let Some(d) = st.inventory.devices.get_mut(&id) {
+        if let Some(label) = &u.label {
+            let label = label.trim();
+            d.label = (!label.is_empty()).then(|| label.to_string());
+        }
+        if let Some(known) = u.known {
+            d.known = known;
+        }
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 struct ApiError(anyhow::Error);

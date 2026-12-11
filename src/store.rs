@@ -5,6 +5,8 @@ use std::path::Path;
 use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::inventory::identity::Device;
+use crate::inventory::mac::Mac;
 use anyhow::{Context, Result};
 use serde::Serialize;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
@@ -199,6 +201,87 @@ impl Store {
         .await?)
     }
 
+    pub async fn devices(&self) -> Result<Vec<Device>> {
+        Ok(sqlx::query_as("SELECT * FROM devices ORDER BY id")
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
+    pub async fn device_macs(&self) -> Result<Vec<(Mac, i64)>> {
+        let rows: Vec<(String, i64)> = sqlx::query_as("SELECT mac, device_id FROM device_macs")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(m, id)| Some((m.parse().ok()?, id)))
+            .collect())
+    }
+
+    /// Inserts or updates a device. The user's label and `known` flag are
+    /// owned by the API and never overwritten here.
+    pub async fn save_device(&self, d: &Device) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO devices (id, first_seen, last_seen, ip, hostname, mdns_name, services,
+                                  vendor, vendor_class, dhcp_fingerprint, client_id, random_mac)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (id) DO UPDATE SET
+                last_seen = excluded.last_seen, ip = excluded.ip, hostname = excluded.hostname,
+                mdns_name = excluded.mdns_name, services = excluded.services,
+                vendor = excluded.vendor, vendor_class = excluded.vendor_class,
+                dhcp_fingerprint = excluded.dhcp_fingerprint, client_id = excluded.client_id",
+        )
+        .bind(d.id)
+        .bind(d.first_seen)
+        .bind(d.last_seen)
+        .bind(&d.ip)
+        .bind(&d.hostname)
+        .bind(&d.mdns_name)
+        .bind(&d.services)
+        .bind(&d.vendor)
+        .bind(&d.vendor_class)
+        .bind(&d.dhcp_fingerprint)
+        .bind(&d.client_id)
+        .bind(d.random_mac)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn add_device_mac(&self, mac: Mac, device_id: i64, ts: i64) -> Result<()> {
+        sqlx::query(
+            "INSERT OR IGNORE INTO device_macs (mac, device_id, first_seen) VALUES (?, ?, ?)",
+        )
+        .bind(mac.to_string())
+        .bind(device_id)
+        .bind(ts)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Updates what the user controls. Returns false when the device does not exist.
+    pub async fn update_device_user_fields(
+        &self,
+        id: i64,
+        label: Option<&str>,
+        known: Option<bool>,
+    ) -> Result<bool> {
+        let n = sqlx::query(
+            "UPDATE devices SET
+                label = CASE WHEN ?2 THEN NULLIF(TRIM(?3), '') ELSE label END,
+                known = COALESCE(?4, known)
+             WHERE id = ?1",
+        )
+        .bind(id)
+        .bind(label.is_some())
+        .bind(label)
+        .bind(known)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+        Ok(n > 0)
+    }
+
     pub async fn prune_samples(&self, older_than: i64) -> Result<u64> {
         Ok(sqlx::query("DELETE FROM samples WHERE ts < ?")
             .bind(older_than)
@@ -259,6 +342,56 @@ mod tests {
         assert_eq!(inc.id, id);
         assert_eq!(inc.ended_at, Some(9_000));
         assert!(inc.detail.as_deref().unwrap().contains("monitor stopped"));
+    }
+
+    #[tokio::test]
+    async fn devices_roundtrip_and_user_fields_survive_updates() {
+        use crate::inventory::identity::Inventory;
+        use crate::inventory::packet::Observation;
+
+        let db = Store::memory().await.unwrap();
+        let mut inv = Inventory::default();
+        let mac: Mac = "00:00:00:aa:bb:cc".parse().unwrap();
+        let obs = Observation {
+            mac: Some(mac),
+            hostname: Some("printer".into()),
+            ..Default::default()
+        };
+        let id = inv.observe(&obs, 1000).unwrap().device_id;
+        db.save_device(&inv.devices[&id]).await.unwrap();
+        db.add_device_mac(mac, id, 1000).await.unwrap();
+
+        assert!(
+            db.update_device_user_fields(id, Some(" Office printer "), Some(true))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !db.update_device_user_fields(999, None, Some(true))
+                .await
+                .unwrap()
+        );
+
+        inv.observe(&obs, 9000);
+        db.save_device(&inv.devices[&id]).await.unwrap();
+        let d = &db.devices().await.unwrap()[0];
+        assert_eq!(d.last_seen, 9000);
+        assert_eq!(d.label.as_deref(), Some("Office printer"));
+        assert!(d.known);
+        assert_eq!(db.device_macs().await.unwrap(), vec![(mac, id)]);
+
+        // An empty label clears it; omitting it keeps it.
+        db.update_device_user_fields(id, None, Some(false))
+            .await
+            .unwrap();
+        assert_eq!(
+            db.devices().await.unwrap()[0].label.as_deref(),
+            Some("Office printer")
+        );
+        db.update_device_user_fields(id, Some("  "), None)
+            .await
+            .unwrap();
+        assert_eq!(db.devices().await.unwrap()[0].label, None);
     }
 
     #[tokio::test]

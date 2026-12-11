@@ -1,7 +1,9 @@
 mod config;
 mod doctor;
+mod inventory;
 mod monitor;
 mod net;
+mod notify;
 mod store;
 mod web;
 
@@ -37,6 +39,15 @@ enum Command {
         #[arg(long)]
         bufferbloat: bool,
     },
+    /// Discover the devices on your network and list them.
+    Devices {
+        /// Seconds to listen for answers.
+        #[arg(long, default_value_t = 8)]
+        wait: u64,
+        /// Print JSON instead of a table.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[tokio::main]
@@ -60,6 +71,9 @@ async fn main() -> ExitCode {
                 } else {
                     ExitCode::from(2)
                 })
+            }
+            Command::Devices { wait, json } => {
+                devices(&cfg, wait, json).await.map(|()| ExitCode::SUCCESS)
             }
         }
     }
@@ -95,6 +109,22 @@ async fn run(cfg: Config) -> Result<()> {
     tracing::info!("database: {}", db_path.display());
 
     let probes = monitor::Probes::new(&cfg.monitor, lan.as_ref().map(|l| l.gateway))?;
+    let notifier = notify::Notifier::new(&cfg.notify)?;
+    let inventory = inventory::new_shared(
+        inventory::identity::Inventory::load(store.devices().await?, store.device_macs().await?),
+        &cfg.inventory,
+        lan.as_ref(),
+    );
+    let inventory_task = match (&lan, cfg.inventory.enabled) {
+        (Some(lan), true) => Some(tokio::spawn(inventory::run(
+            cfg.inventory.clone(),
+            lan.clone(),
+            store.clone(),
+            notifier.clone(),
+            inventory.clone(),
+        ))),
+        _ => None,
+    };
     let live = monitor::new_live(lan, cfg.monitor.interval_secs, probes.thresholds);
 
     let state = web::AppState {
@@ -108,6 +138,7 @@ async fn run(cfg: Config) -> Result<()> {
             .copied()
             .unwrap_or([1, 1, 1, 1].into()),
         bufferbloat: Arc::new(Mutex::new(web::BufferbloatState::default())),
+        inventory,
     };
     let listener = tokio::net::TcpListener::bind(cfg.listen)
         .await
@@ -119,8 +150,58 @@ async fn run(cfg: Config) -> Result<()> {
 
     server.await.context("web server")?;
     monitor.abort();
+    if let Some(t) = inventory_task {
+        t.abort();
+    }
     tracing::info!("stopped");
     Ok(())
+}
+
+async fn devices(cfg: &Config, wait: u64, json: bool) -> Result<()> {
+    let lan = net::iface::detect().await?;
+    if !json {
+        eprintln!("Listening on {} for {wait} s...", lan.ifname);
+    }
+    let (capture, list) =
+        inventory::scan(&cfg.inventory, &lan, std::time::Duration::from_secs(wait)).await;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&list)?);
+        return Ok(());
+    }
+    println!("{:<15}  {:<17}  {:<32}  MAKER", "IP", "MAC", "NAME");
+    for d in &list {
+        let mac = d.macs.first().map(|m| m.to_string()).unwrap_or_default();
+        let mut name = d.display_name.clone();
+        if d.this_computer {
+            name.push_str(" (this computer)");
+        }
+        let maker = match (&d.device.vendor, d.device.random_mac) {
+            (Some(v), _) => inventory::short_vendor(v),
+            (None, true) => "private address".into(),
+            (None, false) => "-".into(),
+        };
+        println!(
+            "{:<15}  {mac:<17}  {:<32}  {maker}",
+            d.device.ip.as_deref().unwrap_or("-"),
+            truncate(&name, 32)
+        );
+    }
+    println!("\n{} devices.", list.len());
+    if capture == inventory::Capture::Limited {
+        eprintln!(
+            "Only devices this computer talked to recently are listed. For a full sweep run:\n  sudo setcap cap_net_raw+ep {}",
+            std::env::current_exe()?.display()
+        );
+    }
+    Ok(())
+}
+
+fn truncate(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(n - 1).collect::<String>())
+    }
 }
 
 /// Resolves on Ctrl-C or SIGTERM (what systemd sends on stop).

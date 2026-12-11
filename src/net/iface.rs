@@ -18,6 +18,8 @@ pub struct LanInfo {
     pub gateway: Ipv4Addr,
     pub address: Ipv4Addr,
     pub prefix_len: u8,
+    /// Hardware address of the interface, when it has one.
+    pub mac: Option<crate::inventory::mac::Mac>,
 }
 
 /// Returns the interface, address and gateway of the IPv4 default route.
@@ -54,12 +56,14 @@ pub async fn detect() -> Result<LanInfo> {
         bail!("no IPv4 default route; is the network up?");
     };
 
-    let mut ifname = None;
+    let (mut ifname, mut mac) = (None, None);
     let mut links = handle.link().get().match_index(ifindex).execute();
     while let Some(link) = links.try_next().await? {
         for attr in link.attributes {
-            if let LinkAttribute::IfName(name) = attr {
-                ifname = Some(name);
+            match attr {
+                LinkAttribute::IfName(name) => ifname = Some(name),
+                LinkAttribute::Address(addr) => mac = crate::inventory::mac::Mac::from_slice(&addr),
+                _ => {}
             }
         }
     }
@@ -85,5 +89,6 @@ pub async fn detect() -> Result<LanInfo> {
         gateway,
         address,
         prefix_len,
+        mac,
     })
 }

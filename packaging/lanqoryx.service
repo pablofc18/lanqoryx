@@ -13,8 +13,10 @@ Environment=XDG_CONFIG_HOME=/etc
 Restart=on-failure
 RestartSec=5
 
-# Phase 1 only sends ICMP through ping sockets and needs no capabilities.
-CapabilityBoundingSet=
+# CAP_NET_RAW only for device discovery (ARP sweeps and DHCP/mDNS capture);
+# ICMP goes through unprivileged ping sockets.
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -23,7 +25,7 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_PACKET AF_UNIX
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes

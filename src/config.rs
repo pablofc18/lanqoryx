@@ -14,6 +14,46 @@ pub struct Config {
     /// SQLite database path. Defaults to the XDG data dir.
     pub database: Option<PathBuf>,
     pub monitor: MonitorConfig,
+    pub inventory: InventoryConfig,
+    pub notify: NotifyConfig,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct InventoryConfig {
+    pub enabled: bool,
+    /// Seconds between ARP sweeps of the subnet (needs CAP_NET_RAW).
+    pub sweep_interval_secs: u64,
+    /// Seconds between mDNS service queries.
+    pub mdns_interval_secs: u64,
+    /// Seconds between reads of the kernel's neighbor table.
+    pub neighbor_interval_secs: u64,
+    /// A device unseen for this many minutes is shown as away.
+    pub presence_timeout_mins: u64,
+    /// Larger subnets are not swept, to stay polite on big networks.
+    pub max_sweep_hosts: u32,
+}
+
+impl Default for InventoryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            sweep_interval_secs: 120,
+            mdns_interval_secs: 300,
+            neighbor_interval_secs: 30,
+            presence_timeout_mins: 15,
+            max_sweep_hosts: 1024,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotifyConfig {
+    /// ntfy topic URL, e.g. "https://ntfy.sh/my-secret-topic". Unset disables notifications.
+    pub ntfy_url: Option<String>,
+    /// Optional ntfy access token for protected topics.
+    pub ntfy_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -52,6 +92,8 @@ impl Default for Config {
             listen: SocketAddr::from(([127, 0, 0, 1], 7878)),
             database: None,
             monitor: MonitorConfig::default(),
+            inventory: InventoryConfig::default(),
+            notify: NotifyConfig::default(),
         }
     }
 }
@@ -131,6 +173,15 @@ mod tests {
         assert_eq!(cfg.monitor.wan_targets, def.monitor.wan_targets);
         assert_eq!(cfg.monitor.lan_degraded_ms, def.monitor.lan_degraded_ms);
         assert_eq!(cfg.monitor.http_url, def.monitor.http_url);
+        assert_eq!(
+            cfg.inventory.sweep_interval_secs,
+            def.inventory.sweep_interval_secs
+        );
+        assert_eq!(
+            cfg.inventory.presence_timeout_mins,
+            def.inventory.presence_timeout_mins
+        );
+        assert!(cfg.notify.ntfy_url.is_none());
     }
 
     #[test]
