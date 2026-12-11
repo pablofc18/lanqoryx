@@ -50,6 +50,20 @@
     <p class="empty" id="devices-empty">Looking for devices. The first ones show up within a few seconds.</p>
   </section>
 
+  <section class="exposure" aria-labelledby="exposure-title">
+    <h2 id="exposure-title">Exposure to the internet</h2>
+    <dl class="facts">
+      <div><dt>Public IP</dt><dd id="ex-ip">Checking...</dd></div>
+      <div><dt>Shared IP (CGNAT)</dt><dd id="ex-cgnat">Checking...</dd></div>
+      <div><dt>Automatic port opening (UPnP)</dt><dd id="ex-upnp">Checking...</dd></div>
+    </dl>
+    <table class="device-table port-table" id="ports-table" hidden>
+      <caption>Ports open to the internet</caption>
+      <thead><tr><th scope="col">Port</th><th scope="col">Forwards to</th><th scope="col">Opened by</th><th scope="col">Since</th></tr></thead>
+      <tbody id="port-rows"></tbody>
+    </table>
+  </section>
+
   <section class="history" aria-labelledby="history-title">
     <div class="section-head">
       <h2 id="history-title">Latency</h2>

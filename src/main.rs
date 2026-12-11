@@ -5,6 +5,7 @@ mod monitor;
 mod net;
 mod notify;
 mod store;
+mod upnp;
 mod web;
 
 use std::path::PathBuf;
@@ -39,6 +40,8 @@ enum Command {
         #[arg(long)]
         bufferbloat: bool,
     },
+    /// Show your public IP, CGNAT status and ports opened on the router through UPnP.
+    Ports,
     /// Discover the devices on your network and list them.
     Devices {
         /// Seconds to listen for answers.
@@ -72,6 +75,7 @@ async fn main() -> ExitCode {
                     ExitCode::from(2)
                 })
             }
+            Command::Ports => ports(&cfg).await.map(|()| ExitCode::SUCCESS),
             Command::Devices { wait, json } => {
                 devices(&cfg, wait, json).await.map(|()| ExitCode::SUCCESS)
             }
@@ -125,7 +129,20 @@ async fn run(cfg: Config) -> Result<()> {
         ))),
         _ => None,
     };
-    let live = monitor::new_live(lan, cfg.monitor.interval_secs, probes.thresholds);
+    let live = monitor::new_live(lan.clone(), cfg.monitor.interval_secs, probes.thresholds);
+
+    let exposure = upnp::audit::new_shared();
+    let exposure_task = match (&lan, cfg.exposure.enabled) {
+        (Some(lan), true) => Some(tokio::spawn(upnp::audit::run(
+            cfg.exposure.clone(),
+            lan.clone(),
+            store.clone(),
+            notifier.clone(),
+            exposure.clone(),
+            inventory.clone(),
+        ))),
+        _ => None,
+    };
 
     let state = web::AppState {
         store: store.clone(),
@@ -139,6 +156,7 @@ async fn run(cfg: Config) -> Result<()> {
             .unwrap_or([1, 1, 1, 1].into()),
         bufferbloat: Arc::new(Mutex::new(web::BufferbloatState::default())),
         inventory,
+        exposure,
     };
     let listener = tokio::net::TcpListener::bind(cfg.listen)
         .await
@@ -150,10 +168,70 @@ async fn run(cfg: Config) -> Result<()> {
 
     server.await.context("web server")?;
     monitor.abort();
-    if let Some(t) = inventory_task {
+    for t in [inventory_task, exposure_task].into_iter().flatten() {
         t.abort();
     }
     tracing::info!("stopped");
+    Ok(())
+}
+
+async fn ports(cfg: &Config) -> Result<()> {
+    let lan = net::iface::detect().await?;
+    eprintln!("Checking your public IP and asking the router over UPnP...");
+    let (snap, cgnat) = upnp::audit::check_once(&cfg.exposure, lan).await?;
+    match (snap.public_ip, &snap.public_ip_error) {
+        (Some(ip), _) => println!("Public IP: {ip}"),
+        (None, Some(e)) => println!("Public IP: unknown ({e})"),
+        (None, None) => println!("Public IP: unknown"),
+    }
+    match &snap.upnp {
+        None => {
+            match &snap.upnp_error {
+                Some(e) => println!("UPnP: error, {e}"),
+                None => println!(
+                    "UPnP: your router does not answer UPnP requests, so devices cannot open \
+                     ports on it by themselves. That is the safer setting."
+                ),
+            }
+            println!("Carrier-grade NAT: cannot tell without UPnP");
+        }
+        Some(u) => {
+            println!(
+                "UPnP: answered by {}",
+                u.gateway_name.as_deref().unwrap_or("the router")
+            );
+            if let Some(wan) = u.wan_ip {
+                println!("Router WAN address: {wan}");
+            }
+            println!(
+                "Carrier-grade NAT: {}",
+                match cgnat {
+                    Some(true) =>
+                        "yes, your ISP shares a public IP; inbound connections cannot reach you",
+                    Some(false) => "no",
+                    None => "unknown",
+                }
+            );
+            if u.mappings.is_empty() {
+                println!("\nNo ports are open to the internet through UPnP.");
+            } else {
+                println!(
+                    "\n{:<10} {:<16} {:<10} DESCRIPTION",
+                    "PORT", "DEVICE", "TO PORT"
+                );
+                for m in &u.mappings {
+                    println!(
+                        "{:<10} {:<16} {:<10} {}{}",
+                        format!("{}/{}", m.external_port, m.protocol),
+                        m.internal_client,
+                        m.internal_port,
+                        m.description,
+                        if m.enabled { "" } else { " (disabled)" }
+                    );
+                }
+            }
+        }
+    }
     Ok(())
 }
 

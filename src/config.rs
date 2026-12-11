@@ -15,7 +15,28 @@ pub struct Config {
     pub database: Option<PathBuf>,
     pub monitor: MonitorConfig,
     pub inventory: InventoryConfig,
+    pub exposure: ExposureConfig,
     pub notify: NotifyConfig,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExposureConfig {
+    pub enabled: bool,
+    /// Seconds between checks of the public IP and the router's port mappings.
+    pub interval_secs: u64,
+    /// Plain-text endpoint with an `ip=` line, queried over IPv4.
+    pub public_ip_url: String,
+}
+
+impl Default for ExposureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval_secs: 300,
+            public_ip_url: "https://www.cloudflare.com/cdn-cgi/trace".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -93,6 +114,7 @@ impl Default for Config {
             database: None,
             monitor: MonitorConfig::default(),
             inventory: InventoryConfig::default(),
+            exposure: ExposureConfig::default(),
             notify: NotifyConfig::default(),
         }
     }
@@ -182,6 +204,8 @@ mod tests {
             def.inventory.presence_timeout_mins
         );
         assert!(cfg.notify.ntfy_url.is_none());
+        assert_eq!(cfg.exposure.interval_secs, def.exposure.interval_secs);
+        assert_eq!(cfg.exposure.public_ip_url, def.exposure.public_ip_url);
     }
 
     #[test]

@@ -423,6 +423,76 @@ async function refreshDevices() {
   $("device-rows").replaceChildren(...list.map(deviceRow));
 }
 
+/* ---------- exposure ---------- */
+
+function fact(id, main, sub) {
+  const dd = $(id);
+  const m = el("span", "fact-main", main);
+  dd.replaceChildren(m);
+  if (sub) dd.append(el("span", "fact-sub", sub));
+}
+
+async function refreshExposure() {
+  let x;
+  try {
+    x = await getJSON("/api/exposure");
+  } catch {
+    return;
+  }
+  if (!x.checked_at) {
+    fact("ex-ip", "Checking...");
+    return;
+  }
+  const since = x.public_ip_history[0];
+  const changes = Math.max(0, x.public_ip_history.length - 1);
+  fact(
+    "ex-ip",
+    x.public_ip || "Unknown",
+    x.public_ip
+      ? `Since ${when(since ? since.first_seen : x.checked_at).replace(/^Today /, "today at ")}${changes ? `, ${changes} earlier address${changes > 1 ? "es" : ""} recorded` : ""}.`
+      : x.public_ip_error,
+  );
+  fact(
+    "ex-cgnat",
+    x.cgnat === true ? "Yes" : x.cgnat === false ? "No" : "Unknown",
+    x.cgnat === true
+      ? "Your ISP shares one public IP among customers, so nothing on the internet can connect in to you."
+      : x.cgnat === false
+        ? `Your router holds the public IP${x.router_wan_ip ? ` ${x.router_wan_ip}` : ""}.`
+        : "The router has to answer UPnP to tell.",
+  );
+  const upnp = {
+    available: ["On", `${x.gateway_name || "The router"} lets devices open ports by themselves. lanqoryx watches what they open.`],
+    unavailable: ["Off or blocked", "The router does not answer UPnP, so devices cannot open ports on it by themselves. That is the safer setting."],
+    error: ["Error", x.upnp_error],
+    not_checked: ["Checking...", ""],
+  }[x.upnp];
+  fact("ex-upnp", upnp[0], upnp[1]);
+
+  const show = x.upnp === "available";
+  $("ports-table").hidden = !show;
+  if (show) {
+    const rows = x.mappings.map((m) => {
+      const tr = el("tr");
+      tr.append(
+        el("td", "addr", `${m.external_port}/${m.protocol}${m.enabled ? "" : " (disabled)"}`),
+        el("td", "addr", `${m.internal_client}:${m.internal_port}`),
+        el("td", null, m.device_name ? `${m.device_name}${m.description ? `, "${m.description}"` : ""}` : m.description || "Unknown"),
+        el("td", "seen", when(m.first_seen)),
+      );
+      return tr;
+    });
+    if (!rows.length) {
+      const tr = el("tr");
+      const td = el("td", "empty", "No ports are open. Nothing on your network has asked the router to accept connections from the internet.");
+      td.colSpan = 4;
+      tr.append(td);
+      rows.push(tr);
+    }
+    $("port-rows").replaceChildren(...rows);
+  }
+}
+
 /* ---------- incidents ---------- */
 
 async function refreshIncidents() {
@@ -540,7 +610,9 @@ refreshSeries();
 refreshIncidents();
 refreshBloat();
 refreshDevices();
+refreshExposure();
 setInterval(refreshDevices, 10_000);
+setInterval(refreshExposure, 30_000);
 setInterval(refreshSeries, 30_000);
 setInterval(refreshIncidents, 15_000);
 // Keep "Checked N s ago" honest between polls.

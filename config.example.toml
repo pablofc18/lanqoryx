@@ -27,7 +27,13 @@ neighbor_interval_secs = 30      # kernel neighbor table, works without privileg
 presence_timeout_mins = 15       # unseen for this long: shown as away
 max_sweep_hosts = 1024           # larger subnets are not swept
 
+[exposure]
+enabled = true
+interval_secs = 300              # public IP and UPnP port mapping checks
+public_ip_url = "https://www.cloudflare.com/cdn-cgi/trace"
+
 [notify]
-# Push notifications for new devices through ntfy (https://ntfy.sh).
+# Push notifications through ntfy (https://ntfy.sh): new devices and ports
+# opened to the internet.
 # ntfy_url = "https://ntfy.sh/pick-a-long-secret-topic-name"
 # ntfy_token = "tk_..."

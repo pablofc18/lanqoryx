@@ -47,6 +47,10 @@ any access to your router. It works with the locked-down box your ISP gave you.
   and laptops that rotate their private (randomized) MAC address are kept as
   one device. New devices are flagged in the dashboard and can push a
   notification to your phone through [ntfy](https://ntfy.sh).
+- **Exposure audit.** Your public IP and its changes, whether your ISP puts
+  you behind carrier-grade NAT, and every port that devices opened to the
+  internet on your router through UPnP, with the device that opened it. A new
+  open port triggers a notification.
 - **Bufferbloat test.** Measures latency at rest and while the link is
   saturated by parallel downloads and uploads, then grades the added lag from
   A+ to F. This is what makes video calls stutter while someone downloads.
@@ -68,6 +72,7 @@ cargo build --release
 
 ./target/release/lanqoryx doctor          # one-shot diagnosis
 ./target/release/lanqoryx devices         # who is on the network
+./target/release/lanqoryx ports           # public IP, CGNAT, ports open through UPnP
 ./target/release/lanqoryx run             # daemon + dashboard on http://127.0.0.1:7878
 ```
 
@@ -134,7 +139,8 @@ Unknown keys are rejected, so typos fail loudly.
 | `monitor.retention_days` | `14` | Raw samples older than this are pruned |
 | `inventory.sweep_interval_secs` | `120` | Seconds between ARP sweeps of the subnet |
 | `inventory.presence_timeout_mins` | `15` | Unseen for this long: shown as away |
-| `notify.ntfy_url` | unset | ntfy topic URL for new-device notifications |
+| `exposure.interval_secs` | `300` | Seconds between public IP and UPnP checks |
+| `notify.ntfy_url` | unset | ntfy topic URL for new devices and newly opened ports |
 
 ## How it works
 
@@ -164,6 +170,11 @@ Unknown keys are rejected, so typos fail loudly.
   friendly names and services. Randomized MACs are merged by DHCP client
   identifier or a distinctive host name
   ([`src/inventory/identity.rs`](src/inventory/identity.rs)).
+- **UPnP audit.** A small hand-written IGD client: SSDP discovery (multicast,
+  plus unicast to the gateway), the device description, and SOAP calls to
+  `GetExternalIPAddress` and `GetGenericPortMappingEntry`, tested end to end
+  against a fake router served over HTTP. Routers that do not answer UPnP are
+  reported as the safer configuration they are.
 - **Interface detection.** The IPv4 default route is read over netlink, so
   Docker bridges, veth pairs and VPN links are ignored.
 - **Classification** is a pure, unit-tested state machine
@@ -178,7 +189,7 @@ Unknown keys are rejected, so typos fail loudly.
 
 - [x] **Connection monitor:** hop-by-hop probes, outage classification, bufferbloat test, dashboard
 - [x] **Device inventory:** ARP, DHCP and mDNS discovery, vendor lookup, new-device alerts, randomized-MAC handling
-- [ ] **UPnP audit:** which devices opened ports to the internet on your router, public IP changes, CGNAT detection
+- [x] **Exposure audit:** UPnP port mappings per device, public IP changes, CGNAT detection
 - [ ] **WiFi survey:** per-room speed and latency tests from your phone's browser
 
 ## Development

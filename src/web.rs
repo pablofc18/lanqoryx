@@ -23,6 +23,7 @@ pub struct AppState {
     pub bufferbloat_target: std::net::IpAddr,
     pub bufferbloat: Arc<Mutex<BufferbloatState>>,
     pub inventory: SharedInventory,
+    pub exposure: crate::upnp::audit::SharedExposure,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -51,6 +52,7 @@ pub fn router(state: AppState) -> Router {
             get(bufferbloat_get).post(bufferbloat_start),
         )
         .route("/api/devices", get(devices))
+        .route("/api/exposure", get(exposure))
         .route("/api/devices/{id}", axum::routing::patch(device_update))
         .with_state(state)
 }
@@ -90,6 +92,10 @@ async fn devices(State(s): State<AppState>) -> Json<DevicesResponse> {
         capture: st.capture,
         devices: st.views(now_ms()),
     })
+}
+
+async fn exposure(State(s): State<AppState>) -> Json<crate::upnp::audit::Exposure> {
+    Json(s.exposure.read().await.clone())
 }
 
 #[derive(Deserialize)]

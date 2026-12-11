@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::inventory::identity::Device;
 use crate::inventory::mac::Mac;
+use crate::upnp::PortMapping;
 use anyhow::{Context, Result};
 use serde::Serialize;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
@@ -56,6 +57,29 @@ pub struct BufferbloatRun {
     pub download_mbps: f64,
     pub upload_mbps: f64,
     pub grade: String,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct StoredMapping {
+    pub id: i64,
+    pub protocol: String,
+    pub external_port: u16,
+    pub internal_client: String,
+    pub internal_port: u16,
+    pub description: String,
+    pub enabled: bool,
+    pub lease_secs: u32,
+    pub remote_host: String,
+    pub first_seen: i64,
+    pub last_seen: i64,
+    pub removed_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct PublicIp {
+    pub ip: String,
+    pub first_seen: i64,
+    pub last_seen: i64,
 }
 
 #[derive(Clone)]
@@ -282,6 +306,95 @@ impl Store {
         Ok(n > 0)
     }
 
+    pub async fn open_port_mappings(&self) -> Result<Vec<StoredMapping>> {
+        Ok(sqlx::query_as(
+            "SELECT * FROM port_mappings WHERE removed_at IS NULL ORDER BY external_port",
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn insert_port_mapping(&self, m: &PortMapping, ts: i64) -> Result<i64> {
+        Ok(sqlx::query(
+            "INSERT INTO port_mappings (protocol, external_port, internal_client, internal_port,
+                description, enabled, lease_secs, remote_host, first_seen, last_seen)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&m.protocol)
+        .bind(m.external_port)
+        .bind(&m.internal_client)
+        .bind(m.internal_port)
+        .bind(&m.description)
+        .bind(m.enabled)
+        .bind(m.lease_secs)
+        .bind(&m.remote_host)
+        .bind(ts)
+        .bind(ts)
+        .execute(&self.pool)
+        .await?
+        .last_insert_rowid())
+    }
+
+    pub async fn touch_port_mapping(&self, id: i64, m: &PortMapping, ts: i64) -> Result<()> {
+        sqlx::query(
+            "UPDATE port_mappings SET last_seen = ?, description = ?, enabled = ?, lease_secs = ?
+             WHERE id = ?",
+        )
+        .bind(ts)
+        .bind(&m.description)
+        .bind(m.enabled)
+        .bind(m.lease_secs)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn close_port_mapping(&self, id: i64, ts: i64) -> Result<()> {
+        sqlx::query("UPDATE port_mappings SET removed_at = ? WHERE id = ?")
+            .bind(ts)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Records the public IP. Returns true when it differs from the last one.
+    pub async fn record_public_ip(&self, ip: &str, ts: i64) -> Result<bool> {
+        let last: Option<(i64, String)> =
+            sqlx::query_as("SELECT id, ip FROM public_ips ORDER BY id DESC LIMIT 1")
+                .fetch_optional(&self.pool)
+                .await?;
+        match last {
+            Some((id, last_ip)) if last_ip == ip => {
+                sqlx::query("UPDATE public_ips SET last_seen = ? WHERE id = ?")
+                    .bind(ts)
+                    .bind(id)
+                    .execute(&self.pool)
+                    .await?;
+                Ok(false)
+            }
+            last => {
+                sqlx::query("INSERT INTO public_ips (ip, first_seen, last_seen) VALUES (?, ?, ?)")
+                    .bind(ip)
+                    .bind(ts)
+                    .bind(ts)
+                    .execute(&self.pool)
+                    .await?;
+                Ok(last.is_some())
+            }
+        }
+    }
+
+    pub async fn public_ips(&self, limit: i64) -> Result<Vec<PublicIp>> {
+        Ok(sqlx::query_as(
+            "SELECT ip, first_seen, last_seen FROM public_ips ORDER BY id DESC LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn prune_samples(&self, older_than: i64) -> Result<u64> {
         Ok(sqlx::query("DELETE FROM samples WHERE ts < ?")
             .bind(older_than)
@@ -392,6 +505,18 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(db.devices().await.unwrap()[0].label, None);
+    }
+
+    #[tokio::test]
+    async fn public_ip_changes_are_detected() {
+        let db = Store::memory().await.unwrap();
+        assert!(!db.record_public_ip("83.40.1.2", 1).await.unwrap());
+        assert!(!db.record_public_ip("83.40.1.2", 2).await.unwrap());
+        assert!(db.record_public_ip("83.40.9.9", 3).await.unwrap());
+        let ips = db.public_ips(10).await.unwrap();
+        assert_eq!(ips.len(), 2);
+        assert_eq!(ips[0].ip, "83.40.9.9");
+        assert_eq!((ips[1].first_seen, ips[1].last_seen), (1, 2));
     }
 
     #[tokio::test]
