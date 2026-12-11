@@ -52,8 +52,9 @@ function ago(ts) {
   return s < 2 ? "just now" : `${s} s ago`;
 }
 
-async function getJSON(url) {
-  const r = await fetch(url, { cache: "no-store" });
+/** Background refreshes pass priority "low" so they never hold up the live status. */
+async function getJSON(url, priority = "auto") {
+  const r = await fetch(url, { cache: "no-store", priority });
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return r.json();
 }
@@ -81,14 +82,8 @@ function renderStatus() {
   $("self-ip").textContent = lan ? lan.address : "";
   $("gw-ip").textContent = lan ? lan.gateway : "";
 
-  const verdict = $("verdict");
-  if (!status.last_round) {
-    verdict.textContent = "Waiting for the first measurement";
-    verdict.dataset.status = "unknown";
-  } else {
-    verdict.textContent = VERDICT[status.status];
-    verdict.dataset.status = status.status;
-  }
+  if (!status.last_round) setVerdict("Waiting for the first measurement", "unknown");
+  else setVerdict(VERDICT[status.status], status.status);
   const checked = status.last_round
     ? `Checked ${ago(status.last_round)}, every ${status.interval_secs} s.`
     : "";
@@ -131,12 +126,18 @@ function renderStatus() {
   document.title = status.status === "ok" || !status.last_round ? "lanqoryx" : `${INCIDENT_TITLE[status.status]} - lanqoryx`;
 }
 
+/** The verdict is a live region: write it only when it changes, so it is announced once. */
+function setVerdict(text, state) {
+  const v = $("verdict");
+  if (v.textContent !== text) v.textContent = text;
+  v.dataset.status = state;
+}
+
 async function refreshStatus() {
   try {
     status = await getJSON("/api/status");
   } catch (e) {
-    $("verdict").textContent = "lanqoryx is not responding. Check that the daemon is running.";
-    $("verdict").dataset.status = "unknown";
+    setVerdict("lanqoryx is not responding. Check that the daemon is running.", "unknown");
     $("since").textContent = "";
     return;
   }
@@ -145,9 +146,17 @@ async function refreshStatus() {
 
 /* ---------- charts ---------- */
 
-const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// Tokens are light-dark() pairs, which a canvas cannot read: resolve them through a probe element.
+const probe = document.createElement("span");
+probe.hidden = true;
+document.body.append(probe);
+function css(name, alpha = 1) {
+  probe.style.color = alpha < 1 ? `color-mix(in srgb, var(${name}) ${alpha * 100}%, transparent)` : `var(${name})`;
+  return getComputedStyle(probe).color;
+}
 let latencyPlot = null;
 let lossPlot = null;
+let lastSeries = null;
 
 function buildSeries(points) {
   const buckets = [...new Set(points.map((p) => p.bucket))].sort((a, b) => a - b);
@@ -194,8 +203,8 @@ function makePlots() {
   const bars = uPlot.paths.bars({ size: [0.9, 12] });
   const lossSeries = (label, color) => ({
     label,
-    stroke: color,
-    fill: color + "55",
+    stroke: css(color),
+    fill: css(color, 0.33),
     width: 1,
     paths: bars,
     points: { show: false },
@@ -226,28 +235,29 @@ function makePlots() {
       height: 130,
       scales: { x: { time: true }, y: { range: [0, 100] } },
       axes: [axis, { ...axis, size: 60, values: (u, vals) => vals.map((v) => `${v}%`), splits: () => [0, 50, 100] }],
-      series: [{}, lossSeries("Router", css("--pair-orange")), lossSeries("Internet", css("--pair-green"))],
+      series: [{}, lossSeries("Router", "--pair-orange"), lossSeries("Internet", "--pair-green")],
       cursor: { sync: { key: "lanqoryx" } },
     },
     [[], [], []],
     lossEl,
   );
 
-  new ResizeObserver(() => {
-    latencyPlot.setSize({ width: plotWidth(latEl), height: 260 });
-    lossPlot.setSize({ width: plotWidth(lossEl), height: 130 });
-  }).observe(latEl);
+  if (lastSeries) showSeries(lastSeries);
 }
 
-async function refreshSeries() {
-  let data;
-  try {
-    data = await getJSON(`/api/series?minutes=${minutes}`);
-  } catch {
-    return;
-  }
-  const s = buildSeries(data.points);
-  $("chart-empty").hidden = data.points.length > 0;
+new ResizeObserver(() => {
+  latencyPlot.setSize({ width: plotWidth($("latency-chart")), height: 260 });
+  lossPlot.setSize({ width: plotWidth($("loss-chart")), height: 130 });
+}).observe($("latency-chart"));
+
+// Canvas colors do not follow the color scheme by themselves: redraw when it changes.
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  latencyPlot.destroy();
+  lossPlot.destroy();
+  makePlots();
+});
+
+function showSeries(s) {
   latencyPlot.setData(s.latency);
   lossPlot.setData(s.loss);
   // Always show the whole selected range, even before it fills up.
@@ -256,13 +266,45 @@ async function refreshSeries() {
   lossPlot.setScale("x", { min: now - minutes * 60, max: now });
 }
 
-for (const b of document.querySelectorAll(".range button")) {
-  b.addEventListener("click", () => {
-    minutes = Number(b.dataset.minutes);
-    for (const o of document.querySelectorAll(".range button")) o.setAttribute("aria-pressed", String(o === b));
-    refreshSeries();
-  });
+const RANGE_NAME = { 60: "the last hour", 360: "the last 6 hours", 1440: "the last 24 hours", 10080: "the last 7 days" };
+
+function mean(values) {
+  const v = values.filter((x) => x != null);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
+
+/** A sentence per chart, so the numbers are there without reading the canvas. */
+function summarize(s) {
+  const [, gateway, wan, dns, https] = s.latency;
+  const parts = [["router", gateway], ["internet", wan], ["DNS", dns], ["web", https]]
+    .map(([name, col]) => [name, mean(col)])
+    .filter(([, v]) => v != null)
+    .map(([name, v]) => `${name} ${ms(v)}`);
+  const range = RANGE_NAME[minutes];
+  $("latency-summary").textContent = parts.length ? `Average over ${range}: ${parts.join(", ")}.` : "";
+  const worst = Math.max(0, ...s.loss.slice(1).flat().filter((v) => v != null));
+  $("loss-summary").textContent = parts.length
+    ? worst > 0 ? `Worst loss over ${range}: ${Math.round(worst)}%.` : `No packets lost over ${range}.`
+    : "";
+}
+
+async function refreshSeries() {
+  let data;
+  try {
+    data = await getJSON(`/api/series?minutes=${minutes}`, "low");
+  } catch {
+    return;
+  }
+  lastSeries = buildSeries(data.points);
+  $("chart-empty").hidden = data.points.length > 0;
+  showSeries(lastSeries);
+  summarize(lastSeries);
+}
+
+$("range").addEventListener("change", (ev) => {
+  minutes = Number(ev.target.value);
+  refreshSeries();
+});
 
 /* ---------- devices ---------- */
 
@@ -301,7 +343,15 @@ function deviceRow(d) {
     const input = el("input");
     input.value = d.label || d.display_name;
     input.maxLength = 80;
-    input.setAttribute("aria-label", "Device name");
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.enterKeyHint = "done";
+    input.setAttribute("aria-label", `New name for ${d.display_name}`);
+    // A failed save marks the field invalid; typing again clears it so the form can submit.
+    input.addEventListener("input", () => input.setCustomValidity(""));
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") { editing = null; refreshDevices(); }
+    });
     const save = el("button", "link-button", "Save");
     save.type = "submit";
     const cancel = el("button", "link-button", "Cancel");
@@ -348,12 +398,15 @@ function deviceRow(d) {
 
   const actions = el("td");
   if (editing !== d.id) {
+    // Every row has these buttons: the hidden device name tells them apart for screen readers.
     const rename = el("button", "link-button", "Rename");
+    rename.append(el("span", "visually-hidden", ` ${d.display_name}`));
     rename.type = "button";
     rename.addEventListener("click", () => { editing = d.id; refreshDevices(); });
     actions.append(rename);
     if (!d.known && !d.this_computer && !d.router) {
       const ok = el("button", "link-button", "Mark as known");
+      ok.prepend(el("span", "visually-hidden", `${d.display_name}: `));
       ok.type = "button";
       ok.addEventListener("click", async () => {
         ok.disabled = true;
@@ -400,7 +453,7 @@ async function refreshDevices() {
   if (editing !== null && document.activeElement && document.activeElement.closest(".rename")) return;
   let data;
   try {
-    data = await getJSON("/api/devices");
+    data = await getJSON("/api/devices", "low");
   } catch {
     return;
   }
@@ -435,7 +488,7 @@ function fact(id, main, sub) {
 async function refreshExposure() {
   let x;
   try {
-    x = await getJSON("/api/exposure");
+    x = await getJSON("/api/exposure", "low");
   } catch {
     return;
   }
@@ -480,12 +533,16 @@ async function refreshExposure() {
   if (show) {
     const rows = x.mappings.map((m) => {
       const tr = el("tr");
-      tr.append(
+      const cells = [
         el("td", "addr", `${m.external_port}/${m.protocol}${m.enabled ? "" : " (disabled)"}`),
         el("td", "addr", `${m.internal_client}:${m.internal_port}`),
         el("td", null, m.device_name ? `${m.device_name}${m.description ? `, "${m.description}"` : ""}` : m.description || "Unknown"),
         el("td", "seen", when(m.first_seen)),
-      );
+      ];
+      // Column names shown next to each value when the rows stack on narrow screens.
+      const heads = [...$("ports-table").tHead.rows[0].cells];
+      cells.forEach((td, i) => (td.dataset.label = heads[i].textContent));
+      tr.append(...cells);
       return tr;
     });
     if (!rows.length) {
@@ -504,7 +561,7 @@ async function refreshExposure() {
 async function refreshWifi() {
   let tests, info;
   try {
-    [tests, info] = await Promise.all([getJSON("/api/wifi/results"), getJSON("/api/wifi")]);
+    [tests, info] = await Promise.all([getJSON("/api/wifi/results", "low"), getJSON("/api/wifi", "low")]);
   } catch {
     return;
   }
@@ -553,7 +610,7 @@ async function refreshWifi() {
 async function refreshIncidents() {
   let list;
   try {
-    list = await getJSON("/api/incidents");
+    list = await getJSON("/api/incidents", "low");
   } catch {
     return;
   }
@@ -649,28 +706,51 @@ async function refreshBloat() {
 
 $("bloat-run").addEventListener("click", async () => {
   $("bloat-run").disabled = true;
-  const r = await fetch("/api/bufferbloat", { method: "POST" });
-  if (!r.ok && r.status !== 409) $("bloat-progress").textContent = `Could not start the test: HTTP ${r.status}`;
+  try {
+    const r = await fetch("/api/bufferbloat", { method: "POST" });
+    if (!r.ok && r.status !== 409) $("bloat-progress").textContent = `Could not start the test: HTTP ${r.status}`;
+  } catch (e) {
+    $("bloat-progress").textContent = `Could not start the test: ${e.message}`;
+  }
   refreshBloat();
 });
 
 /* ---------- boot ---------- */
 
-makePlots();
-refreshStatus().then(() => {
-  const every = (status && status.interval_secs ? status.interval_secs : 5) * 1000;
-  setInterval(refreshStatus, every);
+// Polls stop while the tab is hidden and catch up at once when it is shown again.
+const polls = [];
+function poll(fn, ms, runNow = true) {
+  polls.push({ fn, ms, timer: null });
+  if (runNow) fn();
+}
+function startPolls() {
+  for (const p of polls) p.timer ??= setInterval(p.fn, p.ms);
+}
+function stopPolls() {
+  for (const p of polls) {
+    clearInterval(p.timer);
+    p.timer = null;
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stopPolls();
+  } else {
+    for (const p of polls) p.fn();
+    startPolls();
+  }
 });
-refreshSeries();
-refreshIncidents();
+
+makePlots();
 refreshBloat();
-refreshDevices();
-refreshExposure();
-refreshWifi();
-setInterval(refreshDevices, 10_000);
-setInterval(refreshWifi, 30_000);
-setInterval(refreshExposure, 30_000);
-setInterval(refreshSeries, 30_000);
-setInterval(refreshIncidents, 15_000);
-// Keep "Checked N s ago" honest between polls.
-setInterval(renderStatus, 1000);
+poll(refreshDevices, 10_000);
+poll(refreshWifi, 30_000);
+poll(refreshExposure, 30_000);
+poll(refreshSeries, 30_000);
+poll(refreshIncidents, 15_000);
+refreshStatus().then(() => {
+  poll(refreshStatus, (status && status.interval_secs ? status.interval_secs : 5) * 1000, false);
+  // Keep "Checked N s ago" honest between polls.
+  poll(renderStatus, 1000, false);
+  if (!document.hidden) startPolls();
+});

@@ -3,10 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="text-scale" content="scale">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef1f4">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#12171e">
 <title>lanqoryx</title>
 <link rel="stylesheet" href="/vendor/uplot.css">
 <link rel="stylesheet" href="/app.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='3' cy='8' r='2.5' fill='%232f6fd1'/%3E%3Ccircle cx='13' cy='8' r='2.5' fill='%23e07b24'/%3E%3Cpath d='M5 8h6' stroke='%231c2633' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cstyle%3Epath%7Bstroke%3A%231c2633%7D%40media %28prefers-color-scheme%3Adark%29%7Bpath%7Bstroke%3A%23e6ebf1%7D%7D%3C/style%3E%3Ccircle cx='3' cy='8' r='2.5' fill='%232f6fd1'/%3E%3Ccircle cx='13' cy='8' r='2.5' fill='%23e07b24'/%3E%3Cpath d='M5 8h6' stroke-width='2'/%3E%3C/svg%3E">
 </head>
 <body>
 <header class="top">
@@ -15,8 +19,8 @@
 </header>
 
 <main>
-  <section class="hero" aria-labelledby="verdict">
-    <p class="verdict" id="verdict" data-status="unknown">Waiting for the first measurement</p>
+  <section class="hero">
+    <p class="verdict" id="verdict" data-status="unknown" role="status">Waiting for the first measurement</p>
     <p class="since" id="since"></p>
 
     <ol class="path" id="path" aria-label="Path from this computer to the web">
@@ -32,7 +36,7 @@
     </ol>
   </section>
 
-  <section class="devices" aria-labelledby="devices-title">
+  <section class="devices">
     <div class="section-head">
       <h2 id="devices-title">Devices on your network</h2>
       <p class="devices-count" id="devices-count"></p>
@@ -41,7 +45,8 @@
       Showing only the devices this computer has talked to recently. To sweep the whole network and read device names, allow packet capture and restart lanqoryx:
       <code>sudo setcap cap_net_raw+ep $(command -v lanqoryx)</code>
     </p>
-    <table class="device-table" id="device-table" hidden>
+    <table class="device-table cards" id="device-table" hidden>
+      <caption class="visually-hidden">Devices on your network</caption>
       <thead>
         <tr><th scope="col">Device</th><th scope="col">Address</th><th scope="col">Last seen</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
       </thead>
@@ -50,25 +55,26 @@
     <p class="empty" id="devices-empty">Looking for devices. The first ones show up within a few seconds.</p>
   </section>
 
-  <section class="exposure" aria-labelledby="exposure-title">
+  <section class="exposure">
     <h2 id="exposure-title">Exposure to the internet</h2>
     <dl class="facts">
       <div><dt>Public IP</dt><dd id="ex-ip">Checking...</dd></div>
       <div><dt>Shared IP (CGNAT)</dt><dd id="ex-cgnat">Checking...</dd></div>
       <div><dt>Automatic port opening (UPnP)</dt><dd id="ex-upnp">Checking...</dd></div>
     </dl>
-    <table class="device-table port-table" id="ports-table" hidden>
+    <table class="device-table port-table stacked" id="ports-table" hidden>
       <caption>Ports open to the internet</caption>
       <thead><tr><th scope="col">Port</th><th scope="col">Forwards to</th><th scope="col">Opened by</th><th scope="col">Since</th></tr></thead>
       <tbody id="port-rows"></tbody>
     </table>
   </section>
 
-  <section class="wifi" aria-labelledby="wifi-title">
+  <section class="wifi">
     <h2 id="wifi-title">WiFi by room</h2>
     <div class="wifi-grid">
       <div>
         <table class="device-table" id="wifi-table" hidden>
+          <caption class="visually-hidden">Latest test in each room, fastest first</caption>
           <thead><tr><th scope="col">Room</th><th scope="col">Download</th><th scope="col">Upload</th><th scope="col">Latency</th></tr></thead>
           <tbody id="wifi-rows"></tbody>
         </table>
@@ -78,30 +84,37 @@
     </div>
   </section>
 
-  <section class="history" aria-labelledby="history-title">
+  <section class="history">
     <div class="section-head">
       <h2 id="history-title">Latency</h2>
-      <div class="range" role="group" aria-label="Time range">
-        <button type="button" data-minutes="60" aria-pressed="true">1 hour</button>
-        <button type="button" data-minutes="360" aria-pressed="false">6 hours</button>
-        <button type="button" data-minutes="1440" aria-pressed="false">24 hours</button>
-        <button type="button" data-minutes="10080" aria-pressed="false">7 days</button>
-      </div>
+      <fieldset class="range" id="range">
+        <legend class="visually-hidden">Time range</legend>
+        <label><input type="radio" name="range" value="60" checked>1 hour</label>
+        <label><input type="radio" name="range" value="360">6 hours</label>
+        <label><input type="radio" name="range" value="1440">24 hours</label>
+        <label><input type="radio" name="range" value="10080">7 days</label>
+      </fieldset>
     </div>
-    <div class="chart" id="latency-chart"></div>
+    <figure class="chart-figure">
+      <figcaption class="chart-summary" id="latency-summary"></figcaption>
+      <div class="chart" id="latency-chart" aria-hidden="true"></div>
+    </figure>
     <h3 class="chart-title">Packet loss</h3>
-    <div class="chart chart-small" id="loss-chart"></div>
+    <figure class="chart-figure">
+      <figcaption class="chart-summary" id="loss-summary"></figcaption>
+      <div class="chart chart-small" id="loss-chart" aria-hidden="true"></div>
+    </figure>
     <p class="empty" id="chart-empty" hidden>No measurements in this range yet. They appear here every few seconds while lanqoryx runs.</p>
   </section>
 
   <div class="lower">
-    <section class="incidents" aria-labelledby="incidents-title">
+    <section class="incidents">
       <h2 id="incidents-title">Outages and slowdowns</h2>
       <ul id="incidents" class="incident-list"></ul>
       <p class="empty" id="incidents-empty">No outages recorded. When something breaks for more than a few seconds, it shows up here with where it failed.</p>
     </section>
 
-    <section class="bloat" aria-labelledby="bloat-title">
+    <section class="bloat">
       <h2 id="bloat-title">Lag under load</h2>
       <p class="hint">Measures how much your latency grows when the connection is full, which is what makes calls stutter while someone downloads. Uses your whole connection for about 25 seconds.</p>
       <button type="button" class="primary" id="bloat-run">Run the test</button>
