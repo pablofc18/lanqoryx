@@ -21,10 +21,10 @@ retention_days = 14
 
 [inventory]
 enabled = true
-sweep_interval_secs = 120        # ARP sweep of the subnet (needs CAP_NET_RAW)
+sweep_interval_secs = 600        # ARP sweep of the subnet (needs CAP_NET_RAW)
 mdns_interval_secs = 300
 neighbor_interval_secs = 30      # kernel neighbor table, works without privileges
-presence_timeout_mins = 15       # unseen for this long: shown as away
+presence_timeout_mins = 30       # unseen for this long: shown as away
 max_sweep_hosts = 1024           # larger subnets are not swept
 
 [exposure]

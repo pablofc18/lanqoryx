@@ -196,6 +196,12 @@ pub async fn run(
     notifier: Notifier,
     shared: SharedInventory,
 ) {
+    if cfg.presence_timeout_mins.saturating_mul(60) < cfg.sweep_interval_secs.saturating_mul(2) {
+        tracing::warn!(
+            "presence_timeout_mins is shorter than two ARP sweeps; sleeping devices will flicker \
+             between online and away"
+        );
+    }
     let (tx, mut rx) = mpsc::channel::<Observation>(4096);
     start_sources(&cfg, &lan, tx, &shared).await;
 

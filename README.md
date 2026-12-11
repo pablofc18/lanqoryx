@@ -155,8 +155,8 @@ Unknown keys are rejected, so typos fail loudly.
 | `monitor.open_after` / `close_after` | `3` / `3` | Bad/good rounds in a row to open/close an incident |
 | `monitor.wan_degraded_ms` | `150` | Best WAN latency above this counts as degraded |
 | `monitor.retention_days` | `14` | Raw samples older than this are pruned |
-| `inventory.sweep_interval_secs` | `120` | Seconds between ARP sweeps of the subnet |
-| `inventory.presence_timeout_mins` | `15` | Unseen for this long: shown as away |
+| `inventory.sweep_interval_secs` | `600` | Seconds between ARP sweeps of the subnet |
+| `inventory.presence_timeout_mins` | `30` | Unseen for this long: shown as away |
 | `exposure.interval_secs` | `300` | Seconds between public IP and UPnP checks |
 | `notify.ntfy_url` | unset | ntfy topic URL for new devices and newly opened ports |
 
@@ -183,7 +183,7 @@ Unknown keys are rejected, so typos fail loudly.
 - **Device discovery.** An `AF_PACKET` socket with a hand-written classic BPF
   filter (unit tested with a small BPF interpreter) receives only ARP, DHCP and
   mDNS frames, before the host firewall sees them. ARP requests sweep the
-  subnet every two minutes at a gentle 250 packets per second. DHCP options
+  subnet every ten minutes at a gentle 250 packets per second. DHCP options
   12, 55, 60 and 61 give host names and OS fingerprints; mDNS answers give
   friendly names and services. Randomized MACs are merged by DHCP client
   identifier or a distinctive host name

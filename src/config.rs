@@ -59,10 +59,10 @@ impl Default for InventoryConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            sweep_interval_secs: 120,
+            sweep_interval_secs: 600,
             mdns_interval_secs: 300,
             neighbor_interval_secs: 30,
-            presence_timeout_mins: 15,
+            presence_timeout_mins: 30,
             max_sweep_hosts: 1024,
         }
     }
