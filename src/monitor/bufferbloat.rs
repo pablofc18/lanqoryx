@@ -174,7 +174,7 @@ async fn upload(client: &reqwest::Client, span: Duration) -> u64 {
     total.load(Ordering::Relaxed)
 }
 
-fn filler(len: usize) -> Vec<u8> {
+pub fn filler(len: usize) -> Vec<u8> {
     // xorshift64: cheap, deterministic, and not compressible in practice.
     let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
     (0..len)

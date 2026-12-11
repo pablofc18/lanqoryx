@@ -84,6 +84,22 @@ pub struct PublicIp {
     pub last_seen: i64,
 }
 
+#[derive(Debug, Clone, Serialize, serde::Deserialize, sqlx::FromRow)]
+pub struct WifiTest {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub ts: i64,
+    pub room: String,
+    pub latency_ms: f64,
+    pub p95_ms: f64,
+    pub jitter_ms: f64,
+    pub download_mbps: f64,
+    pub upload_mbps: f64,
+    #[serde(default)]
+    pub client: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct Store {
     pool: SqlitePool,
@@ -395,6 +411,43 @@ impl Store {
         .bind(limit)
         .fetch_all(&self.pool)
         .await?)
+    }
+
+    pub async fn insert_wifi_test(&self, t: &WifiTest) -> Result<i64> {
+        Ok(sqlx::query(
+            "INSERT INTO wifi_tests
+             (ts, room, latency_ms, p95_ms, jitter_ms, download_mbps, upload_mbps, client)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(t.ts)
+        .bind(&t.room)
+        .bind(t.latency_ms)
+        .bind(t.p95_ms)
+        .bind(t.jitter_ms)
+        .bind(t.download_mbps)
+        .bind(t.upload_mbps)
+        .bind(&t.client)
+        .execute(&self.pool)
+        .await?
+        .last_insert_rowid())
+    }
+
+    pub async fn wifi_tests(&self, limit: i64) -> Result<Vec<WifiTest>> {
+        Ok(
+            sqlx::query_as("SELECT * FROM wifi_tests ORDER BY ts DESC LIMIT ?")
+                .bind(limit)
+                .fetch_all(&self.pool)
+                .await?,
+        )
+    }
+
+    pub async fn delete_wifi_test(&self, id: i64) -> Result<bool> {
+        Ok(sqlx::query("DELETE FROM wifi_tests WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?
+            .rows_affected()
+            > 0)
     }
 
     pub async fn prune_samples(&self, older_than: i64) -> Result<u64> {

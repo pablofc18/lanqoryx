@@ -26,6 +26,8 @@ pub struct AppState {
     pub bufferbloat: Arc<Mutex<BufferbloatState>>,
     pub inventory: SharedInventory,
     pub exposure: crate::upnp::audit::SharedExposure,
+    /// Where phones reach the WiFi test, when the server listens on the LAN.
+    pub wifi_url: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -70,6 +72,31 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/devices", get(devices))
         .route("/api/exposure", get(exposure))
+        .route(
+            "/wifi",
+            get(|| async { asset("text/html; charset=utf-8", WIFI_HTML) }),
+        )
+        .route(
+            "/wifi.js",
+            get(|| async { asset("text/javascript", WIFI_JS) }),
+        )
+        .route("/api/wifi", get(crate::wifi::info))
+        .route("/api/wifi/qr.svg", get(crate::wifi::qr))
+        .route("/api/wifi/ws", get(crate::wifi::ws))
+        .route("/api/wifi/download", get(crate::wifi::download))
+        .route(
+            "/api/wifi/upload",
+            axum::routing::post(crate::wifi::upload)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/wifi/results",
+            get(crate::wifi::results).post(crate::wifi::save),
+        )
+        .route(
+            "/api/wifi/results/{id}",
+            axum::routing::delete(crate::wifi::delete),
+        )
         .route("/api/devices/{id}", axum::routing::patch(device_update))
         .with_state(state)
 }
@@ -77,6 +104,8 @@ pub fn router(state: AppState) -> Router {
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const APP_CSS: &str = include_str!("../web/app.css");
 const APP_JS: &str = include_str!("../web/app.js");
+const WIFI_HTML: &str = include_str!("../web/wifi.html");
+const WIFI_JS: &str = include_str!("../web/wifi.js");
 const UPLOT_CSS: &str = include_str!("../web/vendor/uPlot.min.css");
 const UPLOT_JS: &str = include_str!("../web/vendor/uPlot.iife.min.js");
 const FONT_400: &[u8] = include_bytes!("../web/vendor/atkinson-400.woff2");
@@ -150,7 +179,7 @@ async fn device_update(
     Ok(StatusCode::NO_CONTENT)
 }
 
-struct ApiError(anyhow::Error);
+pub struct ApiError(anyhow::Error);
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {

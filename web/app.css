@@ -117,7 +117,7 @@ button { font: inherit; color: inherit; }
 .link[data-state="down"] .rtt { color: var(--down); }
 
 /* Devices */
-.devices, .exposure, .history, .lower { border-top: 1px solid var(--rule); }
+.devices, .exposure, .wifi, .history, .lower { border-top: 1px solid var(--rule); }
 .devices { padding: 28px 0 32px; }
 .devices-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .capture-note { max-width: 72ch; color: var(--muted); margin-bottom: 16px; padding-left: 14px; border-left: 4px solid var(--warn); }
@@ -288,3 +288,46 @@ h2 { font-size: 1.3rem; font-weight: 700; }
   .device-table.port-table td:nth-child(2),
   .device-table.port-table td:nth-child(3) { padding-left: 0; }
 }
+
+/* WiFi test page */
+a.brand { color: inherit; text-decoration: none; }
+.wifi-run { padding: 32px 0 36px; }
+.wifi-run .hint { margin-top: 14px; }
+.wifi-form label { display: block; font-weight: 700; margin-bottom: 6px; }
+.wifi-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.wifi-row input {
+  font: inherit;
+  flex: 1 1 14rem;
+  max-width: 24rem;
+  padding: 9px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.wifi-result { margin-top: 8px; }
+.wifi-verdict { font-size: 1.25rem; font-weight: 700; max-width: 40ch; margin-bottom: 12px; }
+.wifi-rooms { border-top: 1px solid var(--rule); padding: 28px 0 64px; }
+.wifi-rooms h2 { margin-bottom: 14px; }
+.room-name::before { display: none; }
+.bar { height: 6px; border-radius: 3px; background: var(--pair-green); width: var(--w); max-width: 12rem; margin-top: 4px; }
+.wifi-page .device-table td { text-align: left; }
+@media (max-width: 860px) {
+  .wifi-page .device-table thead { display: table-header-group; }
+  .wifi-page .device-table tr { display: table-row; }
+  .wifi-page .device-table td { display: table-cell; padding: 10px 10px 10px 0; border-bottom: 1px solid var(--rule); }
+  .wifi-page .device-table td:nth-child(n) { padding-left: 0; }
+}
+
+/* WiFi summary on the dashboard */
+.wifi { padding: 28px 0 32px; }
+.wifi h2 { margin-bottom: 14px; }
+.wifi-grid { display: grid; grid-template-columns: 1fr 15rem; gap: 40px; align-items: start; }
+.wifi-open { color: var(--muted); font-size: 0.92rem; }
+.wifi-open img { display: block; width: 100%; max-width: 13rem; border-radius: 8px; border: 1px solid var(--rule); margin-bottom: 8px; }
+.wifi-open a { color: var(--pair-blue); overflow-wrap: anywhere; }
+.wifi-open code { display: block; color: var(--ink); margin-top: 4px; overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .wifi-grid { grid-template-columns: 1fr; gap: 24px; }
+}
+.room-name + .device-sub { padding-left: 0; }
+.wifi .device-table td:last-child { text-align: left; }

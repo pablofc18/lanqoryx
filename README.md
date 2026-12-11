@@ -51,6 +51,11 @@ any access to your router. It works with the locked-down box your ISP gave you.
   you behind carrier-grade NAT, and every port that devices opened to the
   internet on your router through UPnP, with the device that opened it. A new
   open port triggers a notification.
+- **WiFi survey by room.** Scan a QR code on the dashboard, walk around with
+  your phone and test each room from the browser: latency and jitter over a
+  WebSocket echo, then download and upload speed against this (wired)
+  machine, so the wireless link is what gets measured. Rooms are compared side
+  by side to find the weak spots.
 - **Bufferbloat test.** Measures latency at rest and while the link is
   saturated by parallel downloads and uploads, then grades the added lag from
   A+ to F. This is what makes video calls stutter while someone downloads.
@@ -110,6 +115,19 @@ Verdict: all good. The LAN, your ISP, DNS and HTTPS answer normally.
   ```
 
 - A recent stable Rust toolchain to build.
+
+### Testing WiFi from your phone
+
+The WiFi survey needs the dashboard reachable from your LAN. Set
+`listen = "0.0.0.0:7878"` in the config and allow the port from your local
+network only, for example with ufw:
+
+```sh
+sudo ufw allow from 192.168.1.0/24 to any port 7878 proto tcp
+```
+
+The dashboard then shows a QR code that opens the test on your phone. There
+is no authentication, so never expose this port beyond your home network.
 
 ## Running as a service
 
@@ -175,6 +193,11 @@ Unknown keys are rejected, so typos fail loudly.
   `GetExternalIPAddress` and `GetGenericPortMappingEntry`, tested end to end
   against a fake router served over HTTP. Routers that do not answer UPnP are
   reported as the safer configuration they are.
+- **WiFi survey.** The browser drives the test: 30 WebSocket echoes for
+  latency and jitter, then four parallel streams for six seconds each way,
+  ignoring the first second while TCP ramps up. Downloads stream
+  incompressible data; uploads use `XMLHttpRequest` progress events, the only
+  way browsers report upload bytes as they leave.
 - **Interface detection.** The IPv4 default route is read over netlink, so
   Docker bridges, veth pairs and VPN links are ignored.
 - **Classification** is a pure, unit-tested state machine
@@ -190,7 +213,7 @@ Unknown keys are rejected, so typos fail loudly.
 - [x] **Connection monitor:** hop-by-hop probes, outage classification, bufferbloat test, dashboard
 - [x] **Device inventory:** ARP, DHCP and mDNS discovery, vendor lookup, new-device alerts, randomized-MAC handling
 - [x] **Exposure audit:** UPnP port mappings per device, public IP changes, CGNAT detection
-- [ ] **WiFi survey:** per-room speed and latency tests from your phone's browser
+- [x] **WiFi survey:** per-room speed and latency tests from your phone's browser, with a QR code to start
 
 ## Development
 

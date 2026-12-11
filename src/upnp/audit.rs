@@ -43,6 +43,8 @@ pub struct MappingView {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Exposure {
+    /// False when exposure checks are turned off in the configuration.
+    pub enabled: bool,
     pub checked_at: Option<i64>,
     pub public_ip: Option<Ipv4Addr>,
     pub public_ip_error: Option<String>,
@@ -61,8 +63,9 @@ pub struct Exposure {
 
 pub type SharedExposure = Arc<RwLock<Exposure>>;
 
-pub fn new_shared() -> SharedExposure {
+pub fn new_shared(enabled: bool) -> SharedExposure {
     Arc::new(RwLock::new(Exposure {
+        enabled,
         checked_at: None,
         public_ip: None,
         public_ip_error: None,

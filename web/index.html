@@ -64,6 +64,20 @@
     </table>
   </section>
 
+  <section class="wifi" aria-labelledby="wifi-title">
+    <h2 id="wifi-title">WiFi by room</h2>
+    <div class="wifi-grid">
+      <div>
+        <table class="device-table" id="wifi-table" hidden>
+          <thead><tr><th scope="col">Room</th><th scope="col">Download</th><th scope="col">Upload</th><th scope="col">Latency</th></tr></thead>
+          <tbody id="wifi-rows"></tbody>
+        </table>
+        <p class="empty" id="wifi-empty">No rooms tested yet. Open the test on your phone in each room to compare them.</p>
+      </div>
+      <div class="wifi-open" id="wifi-open"></div>
+    </div>
+  </section>
+
   <section class="history" aria-labelledby="history-title">
     <div class="section-head">
       <h2 id="history-title">Latency</h2>

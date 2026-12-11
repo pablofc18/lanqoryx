@@ -1,0 +1,2 @@
+# Words that look like code to clippy::doc_markdown but are plain English.
+doc-valid-idents = ["WiFi", "SQLite", ".."]

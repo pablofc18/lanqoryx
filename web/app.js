@@ -439,6 +439,12 @@ async function refreshExposure() {
   } catch {
     return;
   }
+  if (!x.enabled) {
+    fact("ex-ip", "Off", "Exposure checks are turned off in the configuration.");
+    fact("ex-cgnat", "Off");
+    fact("ex-upnp", "Off");
+    return;
+  }
   if (!x.checked_at) {
     fact("ex-ip", "Checking...");
     return;
@@ -490,6 +496,55 @@ async function refreshExposure() {
       rows.push(tr);
     }
     $("port-rows").replaceChildren(...rows);
+  }
+}
+
+/* ---------- WiFi by room ---------- */
+
+async function refreshWifi() {
+  let tests, info;
+  try {
+    [tests, info] = await Promise.all([getJSON("/api/wifi/results"), getJSON("/api/wifi")]);
+  } catch {
+    return;
+  }
+  const latest = new Map();
+  for (const t of tests) if (!latest.has(t.room)) latest.set(t.room, t);
+  const rows = [...latest.values()].sort((a, b) => b.download_mbps - a.download_mbps);
+  const best = rows.length ? rows[0].download_mbps : 1;
+  $("wifi-table").hidden = rows.length === 0;
+  $("wifi-empty").hidden = rows.length > 0;
+  $("wifi-rows").replaceChildren(
+    ...rows.map((t) => {
+      const tr = el("tr");
+      const room = el("td");
+      room.append(el("div", "device-name room-name", t.room));
+      room.append(el("div", "device-sub", `Tested ${when(t.ts).replace(/^Today /, "today at ")}`));
+      const down = el("td", "addr", mbps(t.download_mbps));
+      const bar = el("div", "bar");
+      bar.style.setProperty("--w", `${Math.max(2, (t.download_mbps / best) * 100)}%`);
+      bar.setAttribute("aria-hidden", "true");
+      down.append(bar);
+      tr.append(room, down, el("td", "addr", mbps(t.upload_mbps)), el("td", "addr", ms(t.latency_ms)));
+      return tr;
+    }),
+  );
+
+  const open = $("wifi-open");
+  if (open.dataset.url === String(info.url)) return;
+  open.dataset.url = String(info.url);
+  if (info.url) {
+    const img = el("img");
+    img.src = "/api/wifi/qr.svg";
+    img.alt = `QR code for ${info.url}`;
+    const p = el("p", null, "Scan with your phone, or open ");
+    const a = el("a", null, info.url);
+    a.href = info.url;
+    p.append(a, ".");
+    open.replaceChildren(img, p);
+  } else {
+    const p = el("p", null, "To test from your phone, let lanqoryx listen on your network by setting this in its config, and allow the port in your firewall:");
+    open.replaceChildren(p, el("code", null, 'listen = "0.0.0.0:7878"'));
   }
 }
 
@@ -611,7 +666,9 @@ refreshIncidents();
 refreshBloat();
 refreshDevices();
 refreshExposure();
+refreshWifi();
 setInterval(refreshDevices, 10_000);
+setInterval(refreshWifi, 30_000);
 setInterval(refreshExposure, 30_000);
 setInterval(refreshSeries, 30_000);
 setInterval(refreshIncidents, 15_000);

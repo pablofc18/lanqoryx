@@ -7,6 +7,7 @@ mod notify;
 mod store;
 mod upnp;
 mod web;
+mod wifi;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -131,7 +132,7 @@ async fn run(cfg: Config) -> Result<()> {
     };
     let live = monitor::new_live(lan.clone(), cfg.monitor.interval_secs, probes.thresholds);
 
-    let exposure = upnp::audit::new_shared();
+    let exposure = upnp::audit::new_shared(cfg.exposure.enabled && lan.is_some());
     let exposure_task = match (&lan, cfg.exposure.enabled) {
         (Some(lan), true) => Some(tokio::spawn(upnp::audit::run(
             cfg.exposure.clone(),
@@ -157,6 +158,7 @@ async fn run(cfg: Config) -> Result<()> {
         bufferbloat: Arc::new(Mutex::new(web::BufferbloatState::default())),
         inventory,
         exposure,
+        wifi_url: wifi::lan_url(cfg.listen, lan.as_ref().map(|l| l.address.into())),
     };
     let listener = tokio::net::TcpListener::bind(cfg.listen)
         .await
