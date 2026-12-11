@@ -19,7 +19,7 @@ use tokio::time::{MissedTickBehavior, interval};
 
 use crate::config::MonitorConfig;
 use crate::net::iface::LanInfo;
-use crate::store::{Sample, Store, now_ms};
+use crate::store::{Sample, Store, ms, now_ms};
 use classify::{Classifier, Round, Status, Thresholds};
 
 pub struct Probes {
@@ -195,7 +195,9 @@ pub async fn run(cfg: MonitorConfig, probes: Probes, store: Store, live: SharedL
     let mut classifier = Classifier::new(cfg.open_after, cfg.close_after);
     let mut open: Option<i64> = None;
     let mut seq: u16 = 0;
-    let mut last_prune = Instant::now() - Duration::from_secs(3600);
+    let mut last_prune = Instant::now()
+        .checked_sub(Duration::from_secs(3600))
+        .unwrap();
     let retention_ms = i64::from(cfg.retention_days) * 86_400_000;
 
     match store.close_dangling_incidents().await {
@@ -227,7 +229,7 @@ pub async fn run(cfg: MonitorConfig, probes: Probes, store: Store, live: SharedL
             }
             if t.to != Status::Ok {
                 // The problem started when the first bad round of the streak ran.
-                let started = ts - (i64::from(cfg.open_after) - 1) * period.as_millis() as i64;
+                let started = ts - (i64::from(cfg.open_after) - 1) * ms(period);
                 match store
                     .open_incident(t.to.as_str(), started, &describe(&result))
                     .await

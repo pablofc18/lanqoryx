@@ -27,7 +27,7 @@ const SSDP_WAIT: Duration = Duration::from_secs(3);
 #[serde(rename_all = "snake_case")]
 pub enum UpnpState {
     NotChecked,
-    /// No gateway answered SSDP: UPnP is off, or filtered.
+    /// No gateway answered SSDP: `UPnP` is off, or filtered.
     Unavailable,
     Available,
     Error,
@@ -49,9 +49,9 @@ pub struct Exposure {
     pub upnp: UpnpState,
     pub upnp_error: Option<String>,
     pub gateway_name: Option<String>,
-    /// WAN address the router reports through UPnP.
+    /// WAN address the router reports through `UPnP`.
     pub router_wan_ip: Option<Ipv4Addr>,
-    /// `None` when it cannot be told (no UPnP).
+    /// `None` when it cannot be told (no `UPnP`).
     pub cgnat: Option<bool>,
     /// Bytes (received, sent) through the router's WAN since it booted.
     pub wan_bytes: Option<(u64, u64)>,
@@ -139,7 +139,7 @@ impl Checker {
                 Ok(Some(loc)) => match describe(&self.http, loc).await {
                     Ok(gw) => self.gateway = Some(gw),
                     Err(e) => {
-                        snap.upnp_error = Some(format!("reading the gateway description: {e:#}"))
+                        snap.upnp_error = Some(format!("reading the gateway description: {e:#}"));
                     }
                 },
                 Ok(None) => {}
@@ -344,13 +344,13 @@ async fn apply(
     let mut ex = shared.write().await;
     ex.checked_at = Some(now);
     ex.public_ip = snap.public_ip.or(ex.public_ip);
-    ex.public_ip_error = snap.public_ip_error.clone();
+    ex.public_ip_error.clone_from(&snap.public_ip_error);
     ex.upnp = match (&snap.upnp, &snap.upnp_error) {
         (Some(_), _) => UpnpState::Available,
         (None, Some(_)) => UpnpState::Error,
         (None, None) => UpnpState::Unavailable,
     };
-    ex.upnp_error = snap.upnp_error.clone();
+    ex.upnp_error.clone_from(&snap.upnp_error);
     ex.gateway_name = snap.upnp.as_ref().and_then(|u| u.gateway_name.clone());
     ex.router_wan_ip = snap.upnp.as_ref().and_then(|u| u.wan_ip);
     ex.cgnat = cgnat(ex.router_wan_ip, ex.public_ip);

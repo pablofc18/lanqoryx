@@ -37,12 +37,11 @@ pub async fn run(cfg: &Config, with_bufferbloat: bool) -> Result<Status> {
         statuses.push(classify::instant(&r.round, &probes.thresholds));
         for s in r.samples {
             let entry = per_probe.entry(s.probe).or_default();
-            match s.rtt_ms {
-                Some(ms) => entry.0.push(ms),
-                None => {
-                    entry.1 += 1;
-                    entry.2 = s.error;
-                }
+            if let Some(ms) = s.rtt_ms {
+                entry.0.push(ms);
+            } else {
+                entry.1 += 1;
+                entry.2 = s.error;
             }
         }
         if seq < ROUNDS {

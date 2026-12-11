@@ -13,7 +13,9 @@ use std::sync::Mutex;
 use crate::inventory::{Capture, DeviceView, SharedInventory};
 use crate::monitor::SharedLive;
 use crate::monitor::bufferbloat::{self, Phase};
-use crate::store::{BufferbloatRun, Store, now_ms};
+use std::time::Duration;
+
+use crate::store::{BufferbloatRun, Store, ms, now_ms};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -34,16 +36,31 @@ pub struct BufferbloatState {
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/", get(|| asset("text/html; charset=utf-8", INDEX_HTML)))
-        .route("/app.css", get(|| asset("text/css", APP_CSS)))
-        .route("/app.js", get(|| asset("text/javascript", APP_JS)))
-        .route("/vendor/uplot.css", get(|| asset("text/css", UPLOT_CSS)))
+        .route(
+            "/",
+            get(|| async { asset("text/html; charset=utf-8", INDEX_HTML) }),
+        )
+        .route("/app.css", get(|| async { asset("text/css", APP_CSS) }))
+        .route(
+            "/app.js",
+            get(|| async { asset("text/javascript", APP_JS) }),
+        )
+        .route(
+            "/vendor/uplot.css",
+            get(|| async { asset("text/css", UPLOT_CSS) }),
+        )
         .route(
             "/vendor/uplot.js",
-            get(|| asset("text/javascript", UPLOT_JS)),
+            get(|| async { asset("text/javascript", UPLOT_JS) }),
         )
-        .route("/vendor/atkinson-400.woff2", get(|| font(FONT_400)))
-        .route("/vendor/atkinson-700.woff2", get(|| font(FONT_700)))
+        .route(
+            "/vendor/atkinson-400.woff2",
+            get(|| async { font(FONT_400) }),
+        )
+        .route(
+            "/vendor/atkinson-700.woff2",
+            get(|| async { font(FONT_700) }),
+        )
         .route("/api/status", get(status))
         .route("/api/series", get(series))
         .route("/api/incidents", get(incidents))
@@ -65,11 +82,11 @@ const UPLOT_JS: &str = include_str!("../web/vendor/uPlot.iife.min.js");
 const FONT_400: &[u8] = include_bytes!("../web/vendor/atkinson-400.woff2");
 const FONT_700: &[u8] = include_bytes!("../web/vendor/atkinson-700.woff2");
 
-async fn asset(content_type: &'static str, body: &'static str) -> Response {
+fn asset(content_type: &'static str, body: &'static str) -> Response {
     ([(header::CONTENT_TYPE, content_type)], body).into_response()
 }
 
-async fn font(body: &'static [u8]) -> Response {
+fn font(body: &'static [u8]) -> Response {
     (
         [
             (header::CONTENT_TYPE, "font/woff2"),
@@ -178,7 +195,7 @@ async fn series(
     let minutes = q.minutes.clamp(5, 60 * 24 * 30);
     let span_ms = minutes * 60_000;
     // About 300 points per chart, never finer than one probe round.
-    let bucket_ms = (span_ms / 300).max(s.interval_secs as i64 * 1000);
+    let bucket_ms = (span_ms / 300).max(ms(Duration::from_secs(s.interval_secs)));
     let since = now_ms() - span_ms;
     let points = s.store.series(since, bucket_ms).await?;
     Ok(Json(SeriesResponse {
@@ -233,5 +250,5 @@ async fn bufferbloat_start(State(s): State<AppState>) -> StatusCode {
 
 /// The state is plain data, so a panic elsewhere cannot leave it inconsistent.
 fn lock(m: &Mutex<BufferbloatState>) -> std::sync::MutexGuard<'_, BufferbloatState> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }

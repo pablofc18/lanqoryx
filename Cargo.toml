@@ -2,6 +2,7 @@
 name = "lanqoryx"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.94"
 description = "Home network health monitor: tells you whether the problem is your LAN, your router, your ISP or DNS"
 license = "MIT"
 repository = "https://github.com/pablofc18/lanqoryx"
@@ -37,4 +38,5 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [lints.clippy]
+pedantic = { level = "warn", priority = -1 }
 mod_module_files = "warn"

@@ -1,4 +1,4 @@
-//! A tiny DOM over quick-xml: UPnP documents are small, and walking a tree
+//! A tiny DOM over quick-xml: `UPnP` documents are small, and walking a tree
 //! keeps the description and SOAP parsers obvious.
 
 use anyhow::{Result, bail};

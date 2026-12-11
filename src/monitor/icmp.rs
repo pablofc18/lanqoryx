@@ -1,6 +1,6 @@
-//! Unprivileged ICMP echo over Linux "ping sockets" (SOCK_DGRAM + IPPROTO_ICMP).
+//! Unprivileged ICMP echo over Linux "ping sockets" (`SOCK_DGRAM` + `IPPROTO_ICMP`).
 //! Allowed when the user's group is inside `net.ipv4.ping_group_range`; no
-//! CAP_NET_RAW needed. The kernel owns the identifier field and routes
+//! `CAP_NET_RAW` needed. The kernel owns the identifier field and routes
 //! replies back to the socket that sent the request.
 
 use std::net::{IpAddr, SocketAddr, UdpSocket as StdUdpSocket};
@@ -86,7 +86,7 @@ fn checksum(data: &[u8]) -> u16 {
     while sum >> 16 != 0 {
         sum = (sum & 0xffff) + (sum >> 16);
     }
-    !(sum as u16)
+    !u16::try_from(sum).expect("carries folded into 16 bits")
 }
 
 /// Fails early with a clear message when ping sockets are not allowed.

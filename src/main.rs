@@ -40,7 +40,7 @@ enum Command {
         #[arg(long)]
         bufferbloat: bool,
     },
-    /// Show your public IP, CGNAT status and ports opened on the router through UPnP.
+    /// Show your public IP, CGNAT status and ports opened on the router through `UPnP`.
     Ports,
     /// Discover the devices on your network and list them.
     Devices {
@@ -248,7 +248,7 @@ async fn devices(cfg: &Config, wait: u64, json: bool) -> Result<()> {
     }
     println!("{:<15}  {:<17}  {:<32}  MAKER", "IP", "MAC", "NAME");
     for d in &list {
-        let mac = d.macs.first().map(|m| m.to_string()).unwrap_or_default();
+        let mac = d.macs.first().map(ToString::to_string).unwrap_or_default();
         let mut name = d.display_name.clone();
         if d.this_computer {
             name.push_str(" (this computer)");

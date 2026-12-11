@@ -85,12 +85,11 @@ impl Inventory {
 
         let (id, is_new, new_mac) = match self.by_mac.get(&mac) {
             Some(id) => (*id, false, None),
-            None => match self.match_randomized(mac, obs) {
-                Some(id) => {
+            None => {
+                if let Some(id) = self.match_randomized(mac, obs) {
                     self.by_mac.insert(mac, id);
                     (id, false, Some(mac))
-                }
-                None => {
+                } else {
                     let id = self.next_id;
                     self.next_id += 1;
                     self.devices.insert(
@@ -115,7 +114,7 @@ impl Inventory {
                     self.by_mac.insert(mac, id);
                     (id, true, Some(mac))
                 }
-            },
+            }
         };
 
         let d = self.devices.get_mut(&id).expect("indexed device exists");
@@ -124,10 +123,10 @@ impl Inventory {
         if let Some(ip) = obs.ip {
             d.ip = Some(ip.to_string());
         }
-        set_if_some(&mut d.hostname, &obs.hostname);
-        set_if_some(&mut d.vendor_class, &obs.vendor_class);
-        set_if_some(&mut d.dhcp_fingerprint, &obs.dhcp_fingerprint);
-        set_if_some(&mut d.client_id, &obs.client_id);
+        set_if_some(&mut d.hostname, obs.hostname.as_ref());
+        set_if_some(&mut d.vendor_class, obs.vendor_class.as_ref());
+        set_if_some(&mut d.dhcp_fingerprint, obs.dhcp_fingerprint.as_ref());
+        set_if_some(&mut d.client_id, obs.client_id.as_ref());
         if let Some(name) = obs.mdns_names.first() {
             d.mdns_name = Some(name.clone());
         }
@@ -197,15 +196,21 @@ impl Inventory {
     }
 }
 
-fn set_if_some(slot: &mut Option<String>, value: &Option<String>) {
-    if value.is_some() && slot != value {
-        slot.clone_from(value);
+fn set_if_some(slot: &mut Option<String>, value: Option<&String>) {
+    if let Some(v) = value
+        && slot.as_ref() != Some(v)
+    {
+        *slot = Some(v.clone());
     }
 }
 
 #[cfg(test)]
 fn mac_hex(m: Mac) -> String {
-    m.0.iter().map(|b| format!("{b:02x}")).collect()
+    use std::fmt::Write;
+    m.0.iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
 }
 
 #[cfg(test)]

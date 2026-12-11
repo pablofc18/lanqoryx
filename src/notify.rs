@@ -1,4 +1,4 @@
-//! Push notifications through ntfy (https://ntfy.sh or a self-hosted server).
+//! Push notifications through ntfy (<https://ntfy.sh> or a self-hosted server).
 
 use std::time::Duration;
 

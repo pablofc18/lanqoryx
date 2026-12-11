@@ -11,7 +11,7 @@ use serde::Deserialize;
 pub struct Config {
     /// Address the web UI and API listen on.
     pub listen: SocketAddr,
-    /// SQLite database path. Defaults to the XDG data dir.
+    /// `SQLite` database path. Defaults to the XDG data dir.
     pub database: Option<PathBuf>,
     pub monitor: MonitorConfig,
     pub inventory: InventoryConfig,
@@ -43,7 +43,7 @@ impl Default for ExposureConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct InventoryConfig {
     pub enabled: bool,
-    /// Seconds between ARP sweeps of the subnet (needs CAP_NET_RAW).
+    /// Seconds between ARP sweeps of the subnet (needs `CAP_NET_RAW`).
     pub sweep_interval_secs: u64,
     /// Seconds between mDNS service queries.
     pub mdns_interval_secs: u64,
@@ -71,7 +71,7 @@ impl Default for InventoryConfig {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NotifyConfig {
-    /// ntfy topic URL, e.g. "https://ntfy.sh/my-secret-topic". Unset disables notifications.
+    /// ntfy topic URL, e.g. "<https://ntfy.sh/my-secret-topic>". Unset disables notifications.
     pub ntfy_url: Option<String>,
     /// Optional ntfy access token for protected topics.
     pub ntfy_token: Option<String>,
@@ -193,7 +193,10 @@ mod tests {
         let def = Config::default();
         assert_eq!(cfg.listen, def.listen);
         assert_eq!(cfg.monitor.wan_targets, def.monitor.wan_targets);
-        assert_eq!(cfg.monitor.lan_degraded_ms, def.monitor.lan_degraded_ms);
+        assert_eq!(
+            cfg.monitor.lan_degraded_ms.to_bits(),
+            def.monitor.lan_degraded_ms.to_bits()
+        );
         assert_eq!(cfg.monitor.http_url, def.monitor.http_url);
         assert_eq!(
             cfg.inventory.sweep_interval_secs,

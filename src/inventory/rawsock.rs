@@ -1,6 +1,6 @@
-//! AF_PACKET socket bound to the LAN interface: receives ARP, DHCP and mDNS
+//! `AF_PACKET` socket bound to the LAN interface: receives ARP, DHCP and mDNS
 //! frames (filtered in the kernel with classic BPF) and sends ARP requests.
-//! Needs CAP_NET_RAW. It sees frames before netfilter, so a host firewall
+//! Needs `CAP_NET_RAW`. It sees frames before netfilter, so a host firewall
 //! that drops inbound mDNS or SSDP does not hide them.
 
 use std::io;
@@ -41,7 +41,7 @@ pub struct RawSocket {
 }
 
 impl RawSocket {
-    /// Opens the socket on `ifindex`. Fails with `PermissionDenied` without CAP_NET_RAW.
+    /// Opens the socket on `ifindex`. Fails with `PermissionDenied` without `CAP_NET_RAW`.
     pub fn open(ifindex: u32) -> io::Result<Self> {
         let proto = ETH_P_ALL.to_be();
         // SAFETY: plain syscall; the fd is owned right after.
@@ -60,7 +60,7 @@ impl RawSocket {
 
         // Attach the filter before binding so no unfiltered frame is queued.
         let prog = libc::sock_fprog {
-            len: FILTER.len() as u16,
+            len: u16::try_from(FILTER.len()).expect("15 instructions"),
             filter: FILTER.as_ptr().cast_mut(),
         };
         // SAFETY: `prog` points to a valid program for the duration of the call.
@@ -70,21 +70,23 @@ impl RawSocket {
                 libc::SOL_SOCKET,
                 libc::SO_ATTACH_FILTER,
                 (&raw const prog).cast(),
-                size_of_val(&prog) as libc::socklen_t,
+                socklen(size_of_val(&prog)),
             )
         })?;
 
         // SAFETY: zeroed sockaddr_ll is a valid starting value.
         let mut addr: libc::sockaddr_ll = unsafe { zeroed() };
-        addr.sll_family = libc::AF_PACKET as u16;
+        addr.sll_family = u16::try_from(libc::AF_PACKET).expect("AF_PACKET is 17");
         addr.sll_protocol = proto;
-        addr.sll_ifindex = ifindex as i32;
+        addr.sll_ifindex = i32::try_from(ifindex).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidInput, "interface index out of range")
+        })?;
         // SAFETY: `addr` is a valid sockaddr_ll of the size given.
         check(unsafe {
             libc::bind(
                 fd.as_raw_fd(),
                 (&raw const addr).cast(),
-                size_of::<libc::sockaddr_ll>() as libc::socklen_t,
+                socklen(size_of::<libc::sockaddr_ll>()),
             )
         })?;
 
@@ -100,11 +102,8 @@ impl RawSocket {
                 // SAFETY: `buf` is valid for writes of its length.
                 let n =
                     unsafe { libc::recv(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), 0) };
-                if n < 0 {
-                    Err(io::Error::last_os_error())
-                } else {
-                    Ok(n as usize)
-                }
+                // A negative count means failure, with the cause in errno.
+                usize::try_from(n).map_err(|_| io::Error::last_os_error())
             })
             .await
     }
@@ -126,6 +125,11 @@ impl RawSocket {
     }
 }
 
+/// Socket address and option sizes are a few dozen bytes; they always fit.
+fn socklen(size: usize) -> libc::socklen_t {
+    libc::socklen_t::try_from(size).expect("small struct size")
+}
+
 fn check(ret: libc::c_int) -> io::Result<()> {
     if ret < 0 {
         Err(io::Error::last_os_error())
@@ -143,27 +147,27 @@ mod tests {
     /// Minimal interpreter for the opcodes `FILTER` uses, so the hand-written
     /// jump offsets are checked against real frames.
     fn run(prog: &[libc::sock_filter], pkt: &[u8]) -> u32 {
-        let (mut a, mut x, mut pc) = (0u32, 0u32, 0usize);
-        let byte = |o: usize| u32::from(*pkt.get(o).unwrap_or(&0));
-        let half = |o: usize| (byte(o) << 8) | byte(o + 1);
+        let (mut acc, mut index, mut pc) = (0u32, 0u32, 0usize);
+        let byte = |off: usize| u32::from(*pkt.get(off).unwrap_or(&0));
+        let half = |off: usize| (byte(off) << 8) | byte(off + 1);
         loop {
-            let i = prog[pc];
-            let k = i.k as usize;
+            let ins = prog[pc];
+            let k = ins.k as usize;
             pc += 1;
-            match i.code {
-                0x28 => a = half(k),
-                0x30 => a = byte(k),
-                0x48 => a = half(x as usize + k),
-                0xb1 => x = (byte(k) & 0x0f) * 4,
+            match ins.code {
+                0x28 => acc = half(k),
+                0x30 => acc = byte(k),
+                0x48 => acc = half(index as usize + k),
+                0xb1 => index = (byte(k) & 0x0f) * 4,
                 0x15 | 0x45 => {
-                    let hit = if i.code == 0x15 {
-                        a == i.k
+                    let hit = if ins.code == 0x15 {
+                        acc == ins.k
                     } else {
-                        a & i.k != 0
+                        acc & ins.k != 0
                     };
-                    pc += usize::from(if hit { i.jt } else { i.jf });
+                    pc += usize::from(if hit { ins.jt } else { ins.jf });
                 }
-                0x06 => return i.k,
+                0x06 => return ins.k,
                 c => panic!("opcode {c:#x} not modelled"),
             }
         }

@@ -1,4 +1,4 @@
-//! SQLite persistence. Single writer (the daemon), WAL so the web API can read
+//! `SQLite` persistence. Single writer (the daemon), WAL so the web API can read
 //! while probes write.
 
 use std::path::Path;
@@ -13,10 +13,12 @@ use serde::Serialize;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
 
 pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, ms)
+}
+
+/// A duration in whole milliseconds, saturating at `i64::MAX` (292 million years).
+pub fn ms(d: std::time::Duration) -> i64 {
+    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -437,7 +439,7 @@ mod tests {
         assert_eq!(pts[0].max_rtt_ms, Some(3.0));
         assert!((pts[0].loss - 0.5).abs() < 1e-9);
         assert_eq!(pts[1].bucket, 60_000);
-        assert_eq!(pts[1].loss, 0.0);
+        assert!(pts[1].loss.abs() < 1e-9);
     }
 
     #[tokio::test]

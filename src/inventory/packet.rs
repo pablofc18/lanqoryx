@@ -207,7 +207,7 @@ fn labels(name: &Name) -> Vec<String> {
         .collect()
 }
 
-/// "_googlecast._tcp" from ["_googlecast", "_tcp", "local"].
+/// `_googlecast._tcp` from `["_googlecast", "_tcp", "local"]`.
 fn service_type(l: &[String]) -> Option<String> {
     match l {
         [svc, proto, local]
@@ -221,7 +221,7 @@ fn service_type(l: &[String]) -> Option<String> {
     }
 }
 
-/// "macbook-pro" from ["macbook-pro", "local"].
+/// `macbook-pro` from `["macbook-pro", "local"]`.
 fn local_host(l: &[String]) -> Option<String> {
     match l {
         [host, local] if local == "local" && !host.is_empty() => Some(host.clone()),
@@ -242,7 +242,12 @@ fn clean_text(b: &[u8]) -> Option<String> {
 }
 
 fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    use std::fmt::Write;
+    b.iter()
+        .fold(String::with_capacity(b.len() * 2), |mut s, x| {
+            let _ = write!(s, "{x:02x}");
+            s
+        })
 }
 
 #[cfg(test)]
@@ -299,7 +304,7 @@ pub mod tests {
         p[236..240].copy_from_slice(&DHCP_MAGIC);
         for (code, val) in options {
             p.push(*code);
-            p.push(val.len() as u8);
+            p.push(u8::try_from(val.len()).expect("DHCP options hold at most 255 bytes"));
             p.extend_from_slice(val);
         }
         p.push(255);

@@ -4,7 +4,7 @@
 //! - the kernel's neighbor table over netlink (no privileges),
 //! - mDNS service queries, whose unicast answers reach a plain UDP socket
 //!   when no host firewall drops them,
-//! - an AF_PACKET socket (CAP_NET_RAW) that sweeps the subnet with ARP and
+//! - an `AF_PACKET` socket (`CAP_NET_RAW`) that sweeps the subnet with ARP and
 //!   passively reads ARP, DHCP and mDNS traffic.
 
 pub mod identity;
@@ -32,7 +32,7 @@ use tokio::sync::{RwLock, mpsc};
 use crate::config::InventoryConfig;
 use crate::net::iface::LanInfo;
 use crate::notify::Notifier;
-use crate::store::{Store, now_ms};
+use crate::store::{Store, ms, now_ms};
 use identity::{Device, Inventory};
 use mac::Mac;
 use packet::{MDNS_PORT, Observation, Source};
@@ -45,7 +45,7 @@ pub enum Capture {
     Starting,
     /// ARP sweeps and passive DHCP/mDNS capture.
     Full,
-    /// No CAP_NET_RAW: neighbor table and mDNS queries only.
+    /// No `CAP_NET_RAW`: neighbor table and mDNS queries only.
     Limited,
     Disabled,
 }
@@ -72,7 +72,9 @@ pub fn new_shared(
         } else {
             Capture::Disabled
         },
-        presence_timeout_ms: cfg.presence_timeout_mins as i64 * 60_000,
+        presence_timeout_ms: ms(Duration::from_secs(
+            cfg.presence_timeout_mins.saturating_mul(60),
+        )),
         own_mac: lan.and_then(|l| l.mac),
         gateway: lan.map(|l| l.gateway),
     }))
@@ -202,7 +204,7 @@ pub async fn run(
             "first inventory run: learning for {} min before notifying",
             LEARNING.as_secs() / 60
         );
-        now_ms() + LEARNING.as_millis() as i64
+        now_ms() + ms(LEARNING)
     } else {
         0
     };
@@ -328,19 +330,18 @@ async fn start_sources(
             shared.write().await.capture = Capture::Full;
             tracing::info!("inventory: full capture on {}", lan.ifname);
             tokio::spawn(capture(sock.clone(), tx.clone()));
-            match sweep_targets(lan, cfg.max_sweep_hosts) {
-                Some(targets) => {
-                    tokio::spawn(sweep_loop(
-                        sock,
-                        lan.clone(),
-                        targets,
-                        Duration::from_secs(cfg.sweep_interval_secs.max(30)),
-                    ));
-                }
-                None => tracing::warn!(
+            if let Some(targets) = sweep_targets(lan, cfg.max_sweep_hosts) {
+                tokio::spawn(sweep_loop(
+                    sock,
+                    lan.clone(),
+                    targets,
+                    Duration::from_secs(cfg.sweep_interval_secs.max(30)),
+                ));
+            } else {
+                tracing::warn!(
                     "subnet /{} is larger than max_sweep_hosts; ARP sweeps disabled",
                     lan.prefix_len
-                ),
+                );
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -349,8 +350,7 @@ async fn start_sources(
                 "inventory: no CAP_NET_RAW, using the neighbor table only. For full discovery run \
                  `sudo setcap cap_net_raw+ep {}`",
                 std::env::current_exe()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|_| "lanqoryx".into())
+                    .map_or_else(|_| "lanqoryx".into(), |p| p.display().to_string())
             );
         }
         Err(e) => {

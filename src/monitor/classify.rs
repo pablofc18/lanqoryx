@@ -14,7 +14,7 @@ pub enum Status {
     DnsDown,
     /// The router answers but nothing past it does: the ISP side.
     IspDown,
-    /// Not even the router answers: cable, switch, WiFi or the router itself.
+    /// Not even the router answers: cable, switch, `WiFi` or the router itself.
     LanDown,
 }
 
@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn single_blip_is_ignored() {
         let mut c = Classifier::new(3, 3);
-        assert!(feed(&mut c, &[Ok, IspDown, Ok, IspDown, IspDown, Ok]).is_empty());
+        assert_eq!(feed(&mut c, &[Ok, IspDown, Ok, IspDown, IspDown, Ok]), []);
         assert_eq!(c.confirmed(), Ok);
     }
 
@@ -238,7 +238,7 @@ mod tests {
         let mut c = Classifier::new(2, 2);
         feed(&mut c, &[LanDown, LanDown]);
         assert_eq!(c.confirmed(), LanDown);
-        assert!(feed(&mut c, &[IspDown, LanDown, IspDown]).is_empty());
+        assert_eq!(feed(&mut c, &[IspDown, LanDown, IspDown]), []);
         let t = feed(&mut c, &[IspDown]);
         assert_eq!(
             t,

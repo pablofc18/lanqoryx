@@ -1,4 +1,4 @@
-//! UPnP IGD client: finds the router's Internet Gateway Device and asks it
+//! `UPnP` IGD client: finds the router's Internet Gateway Device and asks it
 //! which ports devices on the LAN have opened to the internet. Written by
 //! hand (SSDP + device description + SOAP), since only four actions are needed.
 
@@ -6,6 +6,7 @@ pub mod audit;
 pub mod xml;
 
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket as StdUdpSocket};
 use std::time::Duration;
 
@@ -30,9 +31,9 @@ const WAN_CONNECTIONS: &[&str] = &[
 ];
 const WAN_COMMON: &str = "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1";
 
-/// Error 713 (SpecifiedArrayIndexInvalid) ends the port mapping list.
+/// Error 713 (`SpecifiedArrayIndexInvalid`) ends the port mapping list.
 pub const ERR_ARRAY_INDEX_INVALID: u32 = 713;
-/// Some routers answer 714 (NoSuchEntryInArray) instead.
+/// Some routers answer 714 (`NoSuchEntryInArray`) instead.
 pub const ERR_NO_SUCH_ENTRY: u32 = 714;
 /// Never list more than this many mappings, whatever the router says.
 const MAX_MAPPINGS: u32 = 1024;
@@ -138,10 +139,10 @@ pub async fn describe(http: &reqwest::Client, location: Url) -> Result<Gateway> 
         .error_for_status()?
         .text()
         .await?;
-    parse_description(&body, location)
+    parse_description(&body, &location)
 }
 
-pub fn parse_description(body: &str, location: Url) -> Result<Gateway> {
+pub fn parse_description(body: &str, location: &Url) -> Result<Gateway> {
     let root = xml::parse(body).context("device description is not valid XML")?;
     let base = root
         .descendants("URLBase")
@@ -185,7 +186,7 @@ pub fn parse_description(body: &str, location: Url) -> Result<Gateway> {
 }
 
 /// Calls a SOAP action. The outer error is transport or parsing; the inner
-/// one is a UPnP fault returned by the device.
+/// one is a `UPnP` fault returned by the device.
 pub async fn call(
     http: &reqwest::Client,
     svc: &Service,
@@ -194,7 +195,7 @@ pub async fn call(
 ) -> Result<std::result::Result<HashMap<String, String>, UpnpError>> {
     let mut body = String::new();
     for (k, v) in args {
-        body.push_str(&format!("<{k}>{}</{k}>", escape(v)));
+        let _ = write!(body, "<{k}>{}</{k}>", escape(v));
     }
     let envelope = format!(
         "<?xml version=\"1.0\"?>\
@@ -343,7 +344,7 @@ pub mod tests {
     #[test]
     fn description_finds_services_and_resolves_urls() {
         let loc = Url::parse("http://192.168.1.1:5000/rootDesc.xml").unwrap();
-        let gw = parse_description(DESCRIPTION, loc).unwrap();
+        let gw = parse_description(DESCRIPTION, &loc).unwrap();
         assert_eq!(gw.friendly_name.as_deref(), Some("Home Gateway"));
         assert_eq!(gw.model.as_deref(), Some("HGU"));
         assert_eq!(
@@ -356,7 +357,7 @@ pub mod tests {
     #[test]
     fn description_without_wan_service_is_an_error() {
         let loc = Url::parse("http://192.168.1.1/d.xml").unwrap();
-        assert!(parse_description("<root><device/></root>", loc).is_err());
+        assert!(parse_description("<root><device/></root>", &loc).is_err());
     }
 
     #[test]

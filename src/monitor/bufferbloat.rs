@@ -74,8 +74,8 @@ pub async fn run(target: IpAddr, progress: impl Fn(Phase) + Send + Sync) -> Resu
         idle_ms,
         download_ms,
         upload_ms,
-        download_mbps: down_bytes as f64 * 8.0 / secs / 1e6,
-        upload_mbps: up_bytes as f64 * 8.0 / secs / 1e6,
+        download_mbps: mbps(down_bytes, secs),
+        upload_mbps: mbps(up_bytes, secs),
         grade: grade(bloat).into(),
     })
 }
@@ -182,9 +182,18 @@ fn filler(len: usize) -> Vec<u8> {
             x ^= x << 13;
             x ^= x >> 7;
             x ^= x << 17;
-            x as u8
+            x.to_le_bytes()[0]
         })
         .collect()
+}
+
+/// Throughput in megabits per second.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "byte counts stay far below 2^52, where f64 is still exact"
+)]
+fn mbps(bytes: u64, secs: f64) -> f64 {
+    bytes as f64 * 8.0 / secs / 1e6
 }
 
 fn median(mut v: Vec<f64>) -> Option<f64> {
@@ -194,7 +203,7 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
     v.sort_by(f64::total_cmp);
     let m = v.len() / 2;
     Some(if v.len().is_multiple_of(2) {
-        (v[m - 1] + v[m]) / 2.0
+        f64::midpoint(v[m - 1], v[m])
     } else {
         v[m]
     })
