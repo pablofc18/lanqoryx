@@ -1,0 +1,178 @@
+//! Web UI and JSON API, served by the daemon.
+
+use std::sync::Arc;
+
+use axum::extract::{Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
+
+use crate::monitor::SharedLive;
+use crate::monitor::bufferbloat::{self, Phase};
+use crate::store::{BufferbloatRun, Store, now_ms};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub store: Store,
+    pub live: SharedLive,
+    pub interval_secs: u64,
+    pub bufferbloat_target: std::net::IpAddr,
+    pub bufferbloat: Arc<Mutex<BufferbloatState>>,
+}
+
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct BufferbloatState {
+    pub running: Option<Phase>,
+    pub error: Option<String>,
+}
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/", get(|| asset("text/html; charset=utf-8", INDEX_HTML)))
+        .route("/app.css", get(|| asset("text/css", APP_CSS)))
+        .route("/app.js", get(|| asset("text/javascript", APP_JS)))
+        .route("/vendor/uplot.css", get(|| asset("text/css", UPLOT_CSS)))
+        .route(
+            "/vendor/uplot.js",
+            get(|| asset("text/javascript", UPLOT_JS)),
+        )
+        .route("/vendor/atkinson-400.woff2", get(|| font(FONT_400)))
+        .route("/vendor/atkinson-700.woff2", get(|| font(FONT_700)))
+        .route("/api/status", get(status))
+        .route("/api/series", get(series))
+        .route("/api/incidents", get(incidents))
+        .route(
+            "/api/bufferbloat",
+            get(bufferbloat_get).post(bufferbloat_start),
+        )
+        .with_state(state)
+}
+
+const INDEX_HTML: &str = include_str!("../web/index.html");
+const APP_CSS: &str = include_str!("../web/app.css");
+const APP_JS: &str = include_str!("../web/app.js");
+const UPLOT_CSS: &str = include_str!("../web/vendor/uPlot.min.css");
+const UPLOT_JS: &str = include_str!("../web/vendor/uPlot.iife.min.js");
+const FONT_400: &[u8] = include_bytes!("../web/vendor/atkinson-400.woff2");
+const FONT_700: &[u8] = include_bytes!("../web/vendor/atkinson-700.woff2");
+
+async fn asset(content_type: &'static str, body: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, content_type)], body).into_response()
+}
+
+async fn font(body: &'static [u8]) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "font/woff2"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+struct ApiError(anyhow::Error);
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        tracing::error!("api: {:#}", self.0);
+        (StatusCode::INTERNAL_SERVER_ERROR, format!("{:#}", self.0)).into_response()
+    }
+}
+
+impl From<anyhow::Error> for ApiError {
+    fn from(e: anyhow::Error) -> Self {
+        Self(e)
+    }
+}
+
+type ApiResult<T> = Result<Json<T>, ApiError>;
+
+async fn status(State(s): State<AppState>) -> Json<crate::monitor::Live> {
+    Json(s.live.read().await.clone())
+}
+
+#[derive(Deserialize)]
+struct SeriesQuery {
+    #[serde(default = "default_minutes")]
+    minutes: i64,
+}
+
+fn default_minutes() -> i64 {
+    60
+}
+
+#[derive(Serialize)]
+struct SeriesResponse {
+    bucket_ms: i64,
+    since: i64,
+    points: Vec<crate::store::SeriesPoint>,
+}
+
+async fn series(
+    State(s): State<AppState>,
+    Query(q): Query<SeriesQuery>,
+) -> ApiResult<SeriesResponse> {
+    let minutes = q.minutes.clamp(5, 60 * 24 * 30);
+    let span_ms = minutes * 60_000;
+    // About 300 points per chart, never finer than one probe round.
+    let bucket_ms = (span_ms / 300).max(s.interval_secs as i64 * 1000);
+    let since = now_ms() - span_ms;
+    let points = s.store.series(since, bucket_ms).await?;
+    Ok(Json(SeriesResponse {
+        bucket_ms,
+        since,
+        points,
+    }))
+}
+
+async fn incidents(State(s): State<AppState>) -> ApiResult<Vec<crate::store::Incident>> {
+    Ok(Json(s.store.incidents(100).await?))
+}
+
+#[derive(Serialize)]
+struct BufferbloatResponse {
+    #[serde(flatten)]
+    state: BufferbloatState,
+    runs: Vec<BufferbloatRun>,
+}
+
+async fn bufferbloat_get(State(s): State<AppState>) -> ApiResult<BufferbloatResponse> {
+    let state = lock(&s.bufferbloat).clone();
+    let runs = s.store.bufferbloat_runs(20).await?;
+    Ok(Json(BufferbloatResponse { state, runs }))
+}
+
+async fn bufferbloat_start(State(s): State<AppState>) -> StatusCode {
+    {
+        let mut st = lock(&s.bufferbloat);
+        if st.running.is_some() {
+            return StatusCode::CONFLICT;
+        }
+        st.running = Some(Phase::Idle);
+        st.error = None;
+    }
+    tokio::spawn(async move {
+        let shared = s.bufferbloat.clone();
+        let progress = move |p: Phase| {
+            lock(&shared).running = Some(p);
+        };
+        let result = bufferbloat::run(s.bufferbloat_target, progress).await;
+        let error = match result {
+            Ok(run) => s.store.insert_bufferbloat(&run).await.err(),
+            Err(e) => Some(e),
+        };
+        let mut st = lock(&s.bufferbloat);
+        st.running = None;
+        st.error = error.map(|e| format!("{e:#}"));
+    });
+    StatusCode::ACCEPTED
+}
+
+/// The state is plain data, so a panic elsewhere cannot leave it inconsistent.
+fn lock(m: &Mutex<BufferbloatState>) -> std::sync::MutexGuard<'_, BufferbloatState> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}

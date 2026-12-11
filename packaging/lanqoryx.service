@@ -1,0 +1,33 @@
+[Unit]
+Description=lanqoryx home network monitor
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/lanqoryx run
+# Throwaway system user; the database lives in /var/lib/lanqoryx.
+DynamicUser=yes
+StateDirectory=lanqoryx
+Environment=XDG_DATA_HOME=%S
+Environment=XDG_CONFIG_HOME=/etc
+Restart=on-failure
+RestartSec=5
+
+# Phase 1 only sends ICMP through ping sockets and needs no capabilities.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

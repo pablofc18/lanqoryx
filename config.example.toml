@@ -1,0 +1,20 @@
+# Copy to ~/.config/lanqoryx/config.toml (or /etc/lanqoryx/config.toml for
+# the systemd service). Every key is optional; these are the defaults.
+
+# Use 0.0.0.0:7878 to open the dashboard from other devices on your LAN.
+listen = "127.0.0.1:7878"
+# database = "/path/to/lanqoryx.db"
+
+[monitor]
+interval_secs = 5
+timeout_ms = 1500
+# gateway = "192.168.1.1"        # detected from the default route when unset
+wan_targets = ["1.1.1.1", "8.8.8.8", "9.9.9.9"]
+dns_domain = "example.com"
+dns_direct = "1.1.1.1"
+http_url = "https://www.cloudflare.com/cdn-cgi/trace"
+open_after = 3                   # bad rounds in a row before an incident opens
+close_after = 3                  # good rounds in a row before it closes
+lan_degraded_ms = 50.0
+wan_degraded_ms = 150.0
+retention_days = 14

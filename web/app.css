@@ -1,0 +1,222 @@
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/vendor/atkinson-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/vendor/atkinson-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  --paper: #eef1f4;
+  --panel: #f8fafb;
+  --ink: #1c2633;
+  --muted: #586374;
+  --rule: #cdd5de;
+  --ok: #2b8a57;
+  --warn: #b77812;
+  --down: #c2412d;
+  --idle: #9aa6b5;
+  /* Chart series follow the T568B pair colors of an Ethernet cable. */
+  --pair-orange: #e07b24;
+  --pair-green: #3c9a5f;
+  --pair-blue: #2f6fd1;
+  --pair-brown: #8a5a3b;
+  --focus: #2f6fd1;
+  font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+h1, h2, h3, p { margin: 0; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+
+.top, main { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+
+.top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 20px;
+  padding-bottom: 8px;
+}
+.brand { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.01em; }
+.where { color: var(--muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+
+/* Hero: the verdict and the path it was read from. */
+.hero { padding: 40px 0 44px; }
+.verdict {
+  font-size: clamp(1.9rem, 4.2vw, 3rem);
+  line-height: 1.1;
+  font-weight: 700;
+  max-width: 24ch;
+  letter-spacing: -0.015em;
+}
+.since { margin-top: 10px; color: var(--muted); min-height: 1.5em; }
+
+.path {
+  list-style: none;
+  margin: 40px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr auto 1fr auto 1fr auto;
+  align-items: start;
+}
+.node { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; text-align: center; width: 9.5rem; }
+.node::before {
+  content: "";
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 4px solid var(--state, var(--idle));
+  background: var(--panel);
+  margin-bottom: 10px;
+}
+.node-name { font-weight: 700; }
+.node-sub { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.link { position: relative; height: 22px; margin: 0 calc(-4.75rem + 14px); }
+.link::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--state, var(--idle));
+}
+.link[data-state="down"]::before {
+  background: repeating-linear-gradient(90deg, var(--down) 0 10px, transparent 10px 18px);
+}
+.rtt {
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  transform: translateX(-50%);
+  margin-top: 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-state="ok"] { --state: var(--ok); }
+[data-state="slow"] { --state: var(--warn); }
+[data-state="down"] { --state: var(--down); }
+.link[data-state="down"] .rtt { color: var(--down); }
+
+/* History */
+.history, .lower { border-top: 1px solid var(--rule); }
+.history { padding: 28px 0 32px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+h2 { font-size: 1.3rem; font-weight: 700; }
+.chart-title { font-size: 1rem; font-weight: 700; margin: 20px 0 6px; }
+
+.range { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.range button { border: 0; background: transparent; padding: 6px 14px; cursor: pointer; font-size: 0.9rem; }
+.range button + button { border-left: 1px solid var(--rule); }
+.range button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+
+.chart { min-height: 260px; }
+.chart-small { min-height: 130px; }
+.uplot { font-family: inherit; }
+.u-legend { font-size: 0.88rem; text-align: left; }
+.u-legend .u-marker { border-radius: 2px; }
+
+.empty { color: var(--muted); max-width: 60ch; }
+
+/* Incidents and bufferbloat */
+.lower { display: grid; grid-template-columns: 1.15fr 1fr; gap: 48px; padding: 28px 0 64px; }
+.lower h2 { margin-bottom: 14px; }
+
+.incident-list { list-style: none; margin: 0; padding: 0; }
+.incident { border-left: 4px solid var(--state, var(--idle)); padding: 4px 0 4px 14px; margin-bottom: 14px; }
+.incident[data-kind="degraded"] { --state: var(--warn); }
+.incident[data-kind="dns_down"], .incident[data-kind="isp_down"], .incident[data-kind="lan_down"] { --state: var(--down); }
+.incident-title { font-weight: 700; }
+.incident-when { color: var(--muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.incident-ongoing { color: var(--down); font-weight: 700; }
+.incident details { font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
+.incident summary { cursor: pointer; width: fit-content; }
+.incident details p { margin-top: 4px; max-width: 70ch; overflow-wrap: anywhere; }
+
+.hint { color: var(--muted); max-width: 52ch; margin-bottom: 16px; }
+.primary {
+  background: var(--ink);
+  color: var(--paper);
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.primary:disabled { opacity: 0.55; cursor: progress; }
+.bloat-progress { margin-top: 10px; min-height: 1.5em; color: var(--muted); }
+
+.bloat-latest { display: flex; align-items: center; gap: 28px; margin-top: 8px; }
+.grade {
+  font-size: 4.2rem;
+  line-height: 1;
+  font-weight: 700;
+  min-width: 2.2ch;
+  color: var(--grade, var(--ink));
+}
+.grade[data-grade^="A"] { --grade: var(--ok); }
+.grade[data-grade="B"], .grade[data-grade="C"] { --grade: var(--warn); }
+.grade[data-grade="D"], .grade[data-grade="F"] { --grade: var(--down); }
+.bloat-stats { margin: 0; display: grid; gap: 4px; }
+.bloat-stats div { display: flex; gap: 12px; }
+.bloat-stats dt { color: var(--muted); width: 7.5rem; }
+.bloat-stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.bloat-history { margin-top: 24px; border-collapse: collapse; width: 100%; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.bloat-history caption { text-align: left; font-weight: 700; margin-bottom: 6px; }
+.bloat-history th { text-align: left; color: var(--muted); font-weight: 400; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--rule); }
+.bloat-history td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--rule); }
+
+@media (max-width: 860px) {
+  .top, main { padding: 0 16px; }
+  .top { padding-top: 16px; flex-direction: column; gap: 2px; }
+  .hero { padding: 28px 0 32px; }
+  /* The path turns vertical: nodes stacked, cables running down. */
+  .path { grid-template-columns: 1fr; margin-top: 28px; }
+  .node { flex-direction: row; align-items: center; width: auto; text-align: left; gap: 0 10px; flex-wrap: wrap; }
+  .node::before { margin: 0; }
+  .node-sub { width: 100%; padding-left: 32px; margin-top: -2px; }
+  /* Keep the cable continuous past the label under each circle. */
+  .node:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: 8px;
+    top: 20px;
+    bottom: -6px;
+    width: 6px;
+    background: var(--rule);
+    z-index: -1;
+  }
+  .node:has(+ .link[data-state="ok"])::after { background: var(--ok); }
+  .node:has(+ .link[data-state="slow"])::after { background: var(--warn); }
+  .node:has(+ .link[data-state="down"])::after { background: var(--down); }
+  .link { height: 40px; margin: -4px 0 -4px 8px; }
+  .link::before { left: 0; right: auto; top: 0; bottom: 0; width: 6px; height: auto; }
+  .link[data-state="down"]::before {
+    background: repeating-linear-gradient(180deg, var(--down) 0 8px, transparent 8px 14px);
+  }
+  .rtt { left: 24px; top: 50%; transform: translateY(-50%); margin: 0; }
+  .lower { grid-template-columns: 1fr; gap: 36px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .link::before, .node::before { transition: background-color 400ms ease, border-color 400ms ease; }
+}

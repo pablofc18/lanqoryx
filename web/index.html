@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lanqoryx</title>
+<link rel="stylesheet" href="/vendor/uplot.css">
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='3' cy='8' r='2.5' fill='%232f6fd1'/%3E%3Ccircle cx='13' cy='8' r='2.5' fill='%23e07b24'/%3E%3Cpath d='M5 8h6' stroke='%231c2633' stroke-width='2'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <h1 class="brand">lanqoryx</h1>
+  <p class="where" id="where">Looking for your network</p>
+</header>
+
+<main>
+  <section class="hero" aria-labelledby="verdict">
+    <p class="verdict" id="verdict" data-status="unknown">Waiting for the first measurement</p>
+    <p class="since" id="since"></p>
+
+    <ol class="path" id="path" aria-label="Path from this computer to the web">
+      <li class="node" data-probe="self"><span class="node-name">This computer</span><span class="node-sub" id="self-ip"></span></li>
+      <li class="link" data-probe="gateway"><span class="rtt"></span></li>
+      <li class="node" data-probe="gateway"><span class="node-name">Router</span><span class="node-sub" id="gw-ip"></span></li>
+      <li class="link" data-probe="wan"><span class="rtt"></span></li>
+      <li class="node" data-probe="wan"><span class="node-name">Internet</span><span class="node-sub">1.1.1.1, 8.8.8.8, 9.9.9.9</span></li>
+      <li class="link" data-probe="dns:system"><span class="rtt"></span></li>
+      <li class="node" data-probe="dns:system"><span class="node-name">DNS</span><span class="node-sub">name lookups</span></li>
+      <li class="link" data-probe="https"><span class="rtt"></span></li>
+      <li class="node" data-probe="https"><span class="node-name">Web</span><span class="node-sub">HTTPS request</span></li>
+    </ol>
+  </section>
+
+  <section class="history" aria-labelledby="history-title">
+    <div class="section-head">
+      <h2 id="history-title">Latency</h2>
+      <div class="range" role="group" aria-label="Time range">
+        <button type="button" data-minutes="60" aria-pressed="true">1 hour</button>
+        <button type="button" data-minutes="360" aria-pressed="false">6 hours</button>
+        <button type="button" data-minutes="1440" aria-pressed="false">24 hours</button>
+        <button type="button" data-minutes="10080" aria-pressed="false">7 days</button>
+      </div>
+    </div>
+    <div class="chart" id="latency-chart"></div>
+    <h3 class="chart-title">Packet loss</h3>
+    <div class="chart chart-small" id="loss-chart"></div>
+    <p class="empty" id="chart-empty" hidden>No measurements in this range yet. They appear here every few seconds while lanqoryx runs.</p>
+  </section>
+
+  <div class="lower">
+    <section class="incidents" aria-labelledby="incidents-title">
+      <h2 id="incidents-title">Outages and slowdowns</h2>
+      <ul id="incidents" class="incident-list"></ul>
+      <p class="empty" id="incidents-empty">No outages recorded. When something breaks for more than a few seconds, it shows up here with where it failed.</p>
+    </section>
+
+    <section class="bloat" aria-labelledby="bloat-title">
+      <h2 id="bloat-title">Lag under load</h2>
+      <p class="hint">Measures how much your latency grows when the connection is full, which is what makes calls stutter while someone downloads. Uses your whole connection for about 25 seconds.</p>
+      <button type="button" class="primary" id="bloat-run">Run the test</button>
+      <p class="bloat-progress" id="bloat-progress" role="status" aria-live="polite"></p>
+      <div id="bloat-latest" class="bloat-latest" hidden>
+        <p class="grade" id="bloat-grade"></p>
+        <dl class="bloat-stats">
+          <div><dt>Idle</dt><dd id="bloat-idle"></dd></div>
+          <div><dt>Downloading</dt><dd id="bloat-down"></dd></div>
+          <div><dt>Uploading</dt><dd id="bloat-up"></dd></div>
+        </dl>
+      </div>
+      <table class="bloat-history" id="bloat-history" hidden>
+        <caption>Earlier tests</caption>
+        <thead><tr><th scope="col">When</th><th scope="col">Grade</th><th scope="col">Added lag</th><th scope="col">Down</th><th scope="col">Up</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+
+<script src="/vendor/uplot.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
