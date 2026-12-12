@@ -32,11 +32,18 @@ const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minu
 
 function when(ts) {
   const d = new Date(ts);
-  const today = new Date().toDateString() === d.toDateString();
-  return today
-    ? `Today ${time(ts)}`
-    : d.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const daysAgo = (n) => {
+    const day = new Date();
+    day.setDate(day.getDate() - n);
+    return day.toDateString();
+  };
+  if (d.toDateString() === daysAgo(0)) return `Today ${time(ts)}`;
+  if (d.toDateString() === daysAgo(1)) return `Yesterday ${time(ts)}`;
+  return d.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
+
+// when() inside a sentence: "today at 02:29 PM".
+const whenInline = (ts) => when(ts).replace(/^(Today|Yesterday) /, (_, day) => `${day.toLowerCase()} at `);
 
 function duration(msecs) {
   const s = Math.max(0, Math.round(msecs / 1000));
@@ -311,10 +318,12 @@ $("range").addEventListener("change", (ev) => {
 
 let editing = null; // id of the device being renamed
 
-function seen(d) {
-  if (d.this_computer) return "This computer";
-  if (d.online) return "Online now";
-  return `Away, last seen ${when(d.last_seen)}`;
+function seenCell(d) {
+  if (d.this_computer) return el("td", "seen", "This computer");
+  if (d.online) return el("td", "seen", "Online now");
+  const td = el("td", "seen", "Away");
+  td.append(el("span", "seen-since", `since ${whenInline(d.last_seen)}`));
+  return td;
 }
 
 function el(tag, cls, text) {
@@ -395,7 +404,7 @@ function deviceRow(d) {
   addr.append(el("div", "addr-mac", d.macs.join(", ")));
   if (d.macs.length > 1) addr.lastChild.title = "This device changed its private address; lanqoryx matched them by name.";
 
-  const when_ = el("td", "seen", seen(d));
+  const when_ = seenCell(d);
 
   const actions = el("td");
   if (editing !== d.id) {
@@ -509,7 +518,7 @@ async function refreshExposure() {
     "ex-ip",
     x.public_ip || "Unknown",
     x.public_ip
-      ? `Since ${when(since ? since.first_seen : x.checked_at).replace(/^Today /, "today at ")}${changes ? `, ${changes} earlier address${changes > 1 ? "es" : ""} recorded` : ""}.`
+      ? `Since ${whenInline(since ? since.first_seen : x.checked_at)}${changes ? `, ${changes} earlier address${changes > 1 ? "es" : ""} recorded` : ""}.`
       : x.public_ip_error,
   );
   fact(
@@ -577,7 +586,7 @@ async function refreshWifi() {
       const tr = el("tr");
       const room = el("td");
       room.append(el("div", "device-name room-name", t.room));
-      room.append(el("div", "device-sub", `Tested ${when(t.ts).replace(/^Today /, "today at ")}`));
+      room.append(el("div", "device-sub", `Tested ${whenInline(t.ts)}`));
       const down = el("td", "addr", mbps(t.download_mbps));
       const bar = el("div", "bar");
       bar.style.setProperty("--w", `${Math.max(2, (t.download_mbps / best) * 100)}%`);

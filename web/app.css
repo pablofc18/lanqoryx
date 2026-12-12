@@ -216,6 +216,7 @@ tr[data-online="true"] .device-name::before { background: var(--ok); }
 .addr { font-variant-numeric: tabular-nums; }
 .addr-mac { color: var(--muted); font-size: 0.88rem; }
 .seen { color: var(--muted); font-size: 0.92rem; }
+.seen-since { display: block; white-space: nowrap; }
 
 .link-button {
   background: none;

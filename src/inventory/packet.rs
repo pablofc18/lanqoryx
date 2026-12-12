@@ -178,7 +178,7 @@ pub fn parse_mdns(mac: Mac, src_ip: Ipv4Addr, p: &[u8]) -> Option<Observation> {
                 }
                 push_unique(&mut obs.services, service_type(&owner).unwrap_or_default());
                 let target = labels(&ptr.0);
-                if target.len() == 4 && target[1..] == owner[..] {
+                if target.len() == 4 && target[1..] == owner[..] && is_friendly(&target[0]) {
                     push_unique(&mut obs.mdns_names, target[0].clone());
                 }
                 any = true;
@@ -187,7 +187,9 @@ pub fn parse_mdns(mac: Mac, src_ip: Ipv4Addr, p: &[u8]) -> Option<Observation> {
             RData::SRV(srv) if owner.len() == 4 => {
                 if let Some(service) = service_type(&owner[1..]) {
                     push_unique(&mut obs.services, service);
-                    push_unique(&mut obs.mdns_names, owner[0].clone());
+                    if is_friendly(&owner[0]) {
+                        push_unique(&mut obs.mdns_names, owner[0].clone());
+                    }
                     any = true;
                 }
                 if let Some(host) = local_host(&labels(&srv.target)) {
@@ -227,6 +229,29 @@ fn local_host(l: &[String]) -> Option<String> {
         [host, local] if local == "local" && !host.is_empty() => Some(host.clone()),
         _ => None,
     }
+}
+
+/// Whether an mDNS instance name is meant for people. Some services name their
+/// instances with a generated id, such as Android's
+/// `nearby-presence-nsd-75933f6d-51e6-482f-9324-495860a0857f`: a run of 16 or
+/// more hex digits, dashes ignored, with at least one digit in it.
+fn is_friendly(instance: &str) -> bool {
+    let (mut run, mut digits) = (0, false);
+    for c in instance.chars() {
+        if c == '-' {
+            continue;
+        }
+        if c.is_ascii_hexdigit() {
+            run += 1;
+            digits |= c.is_ascii_digit();
+            if run >= 16 && digits {
+                return false;
+            }
+        } else {
+            (run, digits) = (0, false);
+        }
+    }
+    true
 }
 
 fn push_unique(v: &mut Vec<String>, s: String) {
@@ -376,6 +401,17 @@ pub mod tests {
         let mut m = Message::new(0, MessageType::Response, OpCode::Query);
         m.answers = records;
         m.to_vec().unwrap()
+    }
+
+    #[test]
+    fn generated_instance_names_are_not_friendly() {
+        assert!(is_friendly("Living Room TV"));
+        assert!(is_friendly("HP LaserJet Pro [A1B2C3]"));
+        assert!(is_friendly("face-bead-cafe-dead-beef"));
+        assert!(!is_friendly(
+            "nearby-presence-nsd-75933f6d-51e6-482f-9324-495860a0857f"
+        ));
+        assert!(!is_friendly("Chromecast-3f2a9c41b7d84e06a5c1d2e3f4a5b6c7"));
     }
 
     #[test]
