@@ -49,8 +49,8 @@ expose, and needs no access to your router.
 
 ## Requirements
 
-- Linux.
-- Rust 1.94 or newer to build.
+- Linux on x86_64 or ARM64 for the prebuilt binaries, or Rust 1.94 or newer
+  to build from source.
 - Ping sockets enabled for your user. Most distributions allow them already;
   `lanqoryx doctor` tells you if yours does not, and this enables them:
 
@@ -63,17 +63,29 @@ expose, and needs no access to your router.
 
 ## Installation
 
+Download the static binary for your machine from the
+[latest release](https://github.com/pablofc18/lanqoryx/releases/latest):
+
+```sh
+curl -LO https://github.com/pablofc18/lanqoryx/releases/latest/download/lanqoryx-$(uname -m)-unknown-linux-musl.tar.gz
+tar xzf lanqoryx-$(uname -m)-unknown-linux-musl.tar.gz
+cd lanqoryx-$(uname -m)-unknown-linux-musl
+```
+
+Or build it from source, which leaves the binary in `target/release/`:
+
 ```sh
 git clone https://github.com/pablofc18/lanqoryx
 cd lanqoryx
 cargo build --release
 ```
 
-To try it without installing anything:
+To try it without installing anything, from the release folder (in a source
+checkout, the binary is `target/release/lanqoryx`):
 
 ```sh
-sudo setcap cap_net_raw+ep target/release/lanqoryx   # optional, repeat after every build
-./target/release/lanqoryx run
+sudo setcap cap_net_raw+ep lanqoryx   # optional, repeat after every update
+./lanqoryx run
 ```
 
 Then open <http://127.0.0.1:7878>. Data is kept in `~/.local/share/lanqoryx/`.
@@ -81,10 +93,11 @@ Then open <http://127.0.0.1:7878>. Data is kept in `~/.local/share/lanqoryx/`.
 ### As a systemd service
 
 The bundled unit runs lanqoryx as a throwaway system user in a sandbox, with
-`CAP_NET_RAW` as its only privilege:
+`CAP_NET_RAW` as its only privilege. From the release folder or a source
+checkout:
 
 ```sh
-sudo install -m755 target/release/lanqoryx /usr/local/bin/
+sudo install -m755 lanqoryx /usr/local/bin/   # target/release/lanqoryx from source
 sudo install -m644 packaging/lanqoryx.service /etc/systemd/system/
 sudo systemctl enable --now lanqoryx
 ```
