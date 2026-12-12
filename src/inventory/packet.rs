@@ -178,8 +178,8 @@ pub fn parse_mdns(mac: Mac, src_ip: Ipv4Addr, p: &[u8]) -> Option<Observation> {
                 }
                 push_unique(&mut obs.services, service_type(&owner).unwrap_or_default());
                 let target = labels(&ptr.0);
-                if target.len() == 4 && target[1..] == owner[..] && is_friendly(&target[0]) {
-                    push_unique(&mut obs.mdns_names, target[0].clone());
+                if target.len() == 4 && target[1..] == owner[..] {
+                    push_name(&mut obs.mdns_names, &owner, &target[0]);
                 }
                 any = true;
             }
@@ -187,9 +187,7 @@ pub fn parse_mdns(mac: Mac, src_ip: Ipv4Addr, p: &[u8]) -> Option<Observation> {
             RData::SRV(srv) if owner.len() == 4 => {
                 if let Some(service) = service_type(&owner[1..]) {
                     push_unique(&mut obs.services, service);
-                    if is_friendly(&owner[0]) {
-                        push_unique(&mut obs.mdns_names, owner[0].clone());
-                    }
+                    push_name(&mut obs.mdns_names, &owner[1..], &owner[0]);
                     any = true;
                 }
                 if let Some(host) = local_host(&labels(&srv.target)) {
@@ -228,6 +226,36 @@ fn local_host(l: &[String]) -> Option<String> {
     match l {
         [host, local] if local == "local" && !host.is_empty() => Some(host.clone()),
         _ => None,
+    }
+}
+
+/// Services whose instance name is the name of the device itself, such as
+/// "Living Room TV". Others name something the device runs ("phpMyAdmin on
+/// greg-iMac" for `_http._tcp`) or carry ids ("A1B2C3D4E5F6@Kitchen" for
+/// `_raop._tcp`), so they never name a device.
+const DEVICE_NAMING_SERVICES: &[&str] = &[
+    "_airplay._tcp",
+    "_companion-link._tcp",
+    "_googlecast._tcp",
+    "_spotify-connect._tcp",
+    "_androidtvremote2._tcp",
+    "_amzn-wplay._tcp",
+    "_sonos._tcp",
+    "_hap._tcp",
+    "_ipp._tcp",
+    "_printer._tcp",
+    "_scanner._tcp",
+    "_smb._tcp",
+    "_device-info._tcp",
+];
+
+/// Records `instance` as a device name if its service names devices and the
+/// name is meant for people. `service` is the labels after the instance.
+fn push_name(names: &mut Vec<String>, service: &[String], instance: &str) {
+    let names_device =
+        service_type(service).is_some_and(|s| DEVICE_NAMING_SERVICES.contains(&s.as_str()));
+    if names_device && is_friendly(instance) {
+        push_unique(names, instance.to_owned());
     }
 }
 
@@ -401,6 +429,24 @@ pub mod tests {
         let mut m = Message::new(0, MessageType::Response, OpCode::Query);
         m.answers = records;
         m.to_vec().unwrap()
+    }
+
+    #[test]
+    fn service_instance_names_do_not_name_the_device() {
+        let ip = Ipv4Addr::new(192, 168, 1, 45);
+        let inst =
+            Name::from_labels([&b"phpMyAdmin on greg-iMac"[..], b"_http", b"_tcp", b"local"])
+                .unwrap();
+        let host = Name::from_ascii("greg-iMac.local.").unwrap();
+        let payload = mdns_response(vec![
+            Record::from_rdata(inst, 120, RData::SRV(SRV::new(0, 0, 80, host.clone()))),
+            Record::from_rdata(host, 120, RData::A(A(ip))),
+        ]);
+        let frame = udp_frame(PHONE, ip.octets(), [224, 0, 0, 251], 5353, 5353, &payload);
+        let o = parse_frame(&frame).unwrap();
+        assert_eq!(o.hostname.as_deref(), Some("greg-iMac"));
+        assert_eq!(o.services, vec!["_http._tcp".to_string()]);
+        assert_eq!(o.mdns_names, Vec::<String>::new());
     }
 
     #[test]

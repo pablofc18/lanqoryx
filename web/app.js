@@ -397,7 +397,9 @@ function deviceRow(d) {
     if (kinds.length) facts.push(kinds.join(", "));
   }
   if (d.hostname && d.display_name !== d.hostname) facts.push(d.hostname);
-  if (facts.length) who.append(el("div", "device-sub", facts.join(". ")));
+  // "Apple, Inc." already ends a sentence: no second period after it.
+  const sentences = facts.map((f, i) => (i < facts.length - 1 && !f.endsWith(".") ? `${f}.` : f));
+  if (facts.length) who.append(el("div", "device-sub", sentences.join(" ")));
 
   const addr = el("td", "addr");
   addr.append(el("div", null, d.ip || "No IPv4 address yet"));
