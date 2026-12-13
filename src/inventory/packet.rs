@@ -259,13 +259,14 @@ fn push_name(names: &mut Vec<String>, service: &[String], instance: &str) {
     }
 }
 
-/// Whether an mDNS instance name is meant for people. Some services name their
-/// instances with a generated id, such as Android's
-/// `nearby-presence-nsd-75933f6d-51e6-482f-9324-495860a0857f`: a run of 16 or
-/// more hex digits, dashes ignored, with at least one digit in it.
-fn is_friendly(instance: &str) -> bool {
+/// Whether a name a device announces is meant for people. Some names are
+/// generated ids, such as Android's mDNS instance
+/// `nearby-presence-nsd-75933f6d-51e6-482f-9324-495860a0857f` or a phone's DHCP
+/// host name `76d98970-a226-4d7d-9f52-7829a878c353`: a run of 16 or more hex
+/// digits, dashes ignored, with at least one digit in it.
+pub fn is_friendly(name: &str) -> bool {
     let (mut run, mut digits) = (0, false);
-    for c in instance.chars() {
+    for c in name.chars() {
         if c == '-' {
             continue;
         }

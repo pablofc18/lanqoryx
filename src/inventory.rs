@@ -35,7 +35,7 @@ use crate::notify::Notifier;
 use crate::store::{Store, ms, now_ms};
 use identity::{Device, Inventory};
 use mac::Mac;
-use packet::{MDNS_PORT, Observation, Source};
+use packet::{MDNS_PORT, Observation, Source, is_friendly};
 use rawsock::RawSocket;
 
 /// How much of the network lanqoryx can see.
@@ -91,6 +91,9 @@ pub struct DeviceView {
     pub router: bool,
     /// Best human name available.
     pub display_name: String,
+    /// The host name, unless it is a generated id. The raw one is kept to
+    /// recognize a device across private address rotations.
+    pub friendly_hostname: Option<String>,
 }
 
 impl State {
@@ -111,12 +114,13 @@ impl State {
                     display_name: if router
                         && d.label.is_none()
                         && d.mdns_name.is_none()
-                        && d.hostname.is_none()
+                        && !d.hostname.as_deref().is_some_and(is_friendly)
                     {
                         "Router".into()
                     } else {
                         display_name(d)
                     },
+                    friendly_hostname: d.hostname.clone().filter(|h| is_friendly(h)),
                     macs,
                     device: d.clone(),
                 }
@@ -139,7 +143,7 @@ pub fn display_name(d: &Device) -> String {
     d.label
         .clone()
         .or_else(|| d.mdns_name.clone())
-        .or_else(|| d.hostname.clone())
+        .or_else(|| d.hostname.clone().filter(|h| is_friendly(h)))
         .or_else(|| {
             d.vendor
                 .clone()
@@ -660,6 +664,32 @@ mod tests {
     fn mdns_query_is_valid_dns() {
         let m = Message::from_vec(&mdns_query()).unwrap();
         assert_eq!(m.queries.len(), MDNS_SERVICES.len());
+    }
+
+    #[test]
+    fn generated_host_names_are_not_shown() {
+        let phone = Device {
+            id: 1,
+            first_seen: 0,
+            last_seen: 0,
+            ip: None,
+            hostname: Some("76d98970-a226-4d7d-9f52-7829a878c353".into()),
+            mdns_name: None,
+            services: String::new(),
+            vendor: None,
+            vendor_class: None,
+            dhcp_fingerprint: None,
+            client_id: None,
+            random_mac: true,
+            label: None,
+            known: false,
+        };
+        assert_eq!(display_name(&phone), "Device with a private address");
+        let named = Device {
+            hostname: Some("Pablos-Pixel".into()),
+            ..phone
+        };
+        assert_eq!(display_name(&named), "Pablos-Pixel");
     }
 
     #[test]

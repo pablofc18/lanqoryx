@@ -396,7 +396,7 @@ function deviceRow(d) {
     const kinds = serviceKinds(d.services);
     if (kinds.length) facts.push(kinds.join(", "));
   }
-  if (d.hostname && d.display_name !== d.hostname) facts.push(d.hostname);
+  if (d.friendly_hostname && d.display_name !== d.friendly_hostname) facts.push(d.friendly_hostname);
   // "Apple, Inc." already ends a sentence: no second period after it.
   const sentences = facts.map((f, i) => (i < facts.length - 1 && !f.endsWith(".") ? `${f}.` : f));
   if (facts.length) who.append(el("div", "device-sub", sentences.join(" ")));
