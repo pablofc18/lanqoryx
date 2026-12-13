@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.png" alt="lanqoryx" width="420">
+  <img src=".github/assets/logo.png" alt="lanqoryx" width="420">
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@ where a problem is, keeps track of the devices on your network and what they
 expose, and needs no access to your router.
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="lanqoryx dashboard" width="900">
+  <img src=".github/assets/screenshot.png" alt="lanqoryx dashboard" width="900">
 </p>
 
 ## Features
@@ -265,6 +265,12 @@ cargo test
 CI runs these checks on every push and pull request, plus a build with the
 minimum supported Rust version. To refresh the vendor registry, run
 `scripts/update_oui.py`.
+
+## Documentation
+
+The [`docs/`](docs/README.md) folder explains in depth how lanqoryx works,
+every configuration key, the HTTP API, the database, deployment and the release
+process. Start with its [index](docs/README.md).
 
 ## License
 
