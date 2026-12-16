@@ -99,5 +99,7 @@ scripts/update_oui.py oui.csv      # or uses a file downloaded by hand
 The logo and the dashboard screenshot live in
 [`.github/assets/`](../.github/assets/). For a new screenshot, let the daemon
 run for about an hour first so the latency chart is full, capture the
-dashboard at 1280 px wide in the light theme, and hide the public IP and any
-personal device names before committing it.
+dashboard at 1280 px wide in the light theme, and use invented data: show no real
+public IP, personal device names or MAC addresses. A MAC address can place a
+router on a map, so use documentation addresses from RFC 7042
+(`00:00:5e:00:53:xx`) in the screenshot and in tests.
